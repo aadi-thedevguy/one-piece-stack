@@ -45,6 +45,7 @@ export const rateLimitMiddleware = createMiddleware(async (c, next) => {
     "/settings/profile",
     "/resources/login",
     "/resources/verify",
+    "/api/mcp",
   ];
 
   // Vérification des méthodes et des chemins
