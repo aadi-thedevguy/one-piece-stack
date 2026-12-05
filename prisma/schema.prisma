@@ -29,6 +29,8 @@ model User {
   passkey     Passkey[]
   customerId   String?       @unique
   subscription Subscription?
+  organisationMemberships OrganisationMember[]
+  organisationInvitesSent OrganisationInvite[]
 }
 
 model Note {
@@ -170,6 +172,102 @@ model Passkey {
   @@index(userId)
 }
 
+
+// ...
+// Organisation (org-scoped RBAC) Models.
+// Platform Role/Permission remain for platform admin; org access is separate.
+// ...
+
+model Organisation {
+  id           String  @id @default(cuid())
+  name         String
+  slug         String  @unique
+  supportEmail String?
+  /// Optional seat cap for future org billing. null = unlimited / not configured.
+  maxSeats     Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members OrganisationMember[]
+  invites OrganisationInvite[]
+  roles   OrganisationRole[]
+}
+
+model OrganisationPermission {
+  id          String @id @default(cuid())
+  action      String // e.g. create, read, update, delete
+  entity      String // e.g. organisation, member, role, invite
+  access      String @default("any") // org-scoped access
+  description String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  roles OrganisationRole[]
+
+  @@unique([action, entity, access])
+}
+
+model OrganisationRole {
+  id             String  @id @default(cuid())
+  name           String
+  description    String  @default("")
+  isSystem       Boolean @default(false)
+  organisationId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organisation Organisation             @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  permissions  OrganisationPermission[]
+  members      OrganisationMember[]
+  invites      OrganisationInvite[]
+
+  @@unique([organisationId, name])
+  @@index([organisationId])
+}
+
+model OrganisationMember {
+  id             String @id @default(cuid())
+  userId         String
+  organisationId String
+  roleId         String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  organisation Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role         OrganisationRole @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, organisationId])
+  @@index([organisationId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model OrganisationInvite {
+  id             String   @id @default(cuid())
+  email          String
+  token          String   @unique
+  organisationId String
+  roleId         String
+  invitedById    String?
+  expiresAt      DateTime
+  status         String   @default("pending") // pending | accepted | revoked | expired
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organisation Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role         OrganisationRole @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  invitedBy    User?            @relation(fields: [invitedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([organisationId])
+  @@index([email])
+  @@index([status])
+}
 
 // ...
 // Subscription Related Models.
