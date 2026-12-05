@@ -46,3 +46,9 @@ export function ForgotPasswordEmail({
     </E.Html>
   );
 }
+
+export default ForgotPasswordEmail;
+ForgotPasswordEmail.PreviewProps = {
+  onboardingUrl: "https://example.com/reset-password",
+  otp: "123456",
+} satisfies EmailTemplateProps;

@@ -1,5 +1,6 @@
 import { GitHubLogoIcon, TwitterLogoIcon } from "@radix-ui/react-icons";
 import { Link } from "react-router";
+import { useTranslation } from "~/lib/i18n";
 import { cn } from "~/lib/utils";
 import { buttonVariants } from "../ui/button";
 
@@ -16,43 +17,24 @@ const FOOTER_SOCIALS = [
   },
 ];
 
-const LINKS = [
-  {
-    label: "Home",
-    href: "/",
-  },
-  {
-    label: "Pricing",
-    href: "/plans",
-  },
-  {
-    label: "Contact",
-    href: "/contact",
-  },
-  {
-    label: "Profile",
-    href: "/my-profile",
-  },
-];
-const LEGAL = [
-  {
-    label: "Terms of Service",
-    href: "/tos",
-  },
-  {
-    label: "Privacy Policy",
-    href: "/privacy",
-  },
-];
 
 function Footer({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
+
+  const links = [
+    { label: t("footer.home"), href: "/" },
+    { label: t("footer.pricing"), href: "/plans" },
+    { label: t("footer.profile"), href: "/my-profile" },
+  ];
+  const legal = [
+    { label: t("footer.tos"), href: "/tos" },
+    { label: t("footer.privacy"), href: "/privacy" },
+  ];
+
   return (
     <footer className="mt-24 border-border border-t bg-secondary">
       <div className="mx-auto flex max-w-(--breakpoint-xl) flex-wrap gap-8 px-4 py-20 md:px-8 lg:justify-between lg:gap-0 lg:py-25">
         <div className="w-1/2 lg:w-1/4">
-          {/* <Link to="/" className="relative">
-						<Skull className='w-10 h-10 text-secondary-foreground' />
-					</Link> */}
           {children}
 
           <p className="mt-5 mb-10">
@@ -65,11 +47,11 @@ function Footer({ children }: { children: React.ReactNode }) {
             >
               One Piece Stack.
             </a>{" "}
-            All rights reserved
+            {t("footer.rights")}
           </p>
 
           <p className="mb-1.5 text-card-foreground uppercase tracking-[5px]">
-            contact
+            {t("footer.contact")}
           </p>
           <Link className={buttonVariants({ variant: "link" })} to="/contact">
             <span className="text-xl">Contact Us</span>
@@ -79,11 +61,11 @@ function Footer({ children }: { children: React.ReactNode }) {
         <div className="flex w-full flex-col gap-8 md:flex-row md:justify-between md:gap-0 lg:w-2/3 xl:w-7/12">
           <div>
             <h4 className="mb-9 font-medium text-accent-foreground text-xl">
-              Quick Links
+              {t("footer.quickLinks")}
             </h4>
             <ul>
-              {LINKS.map((item) => (
-                <li key={item.label}>
+              {links.map((item) => (
+                <li key={item.href}>
                   <Link
                     className={buttonVariants({
                       variant: "link",
@@ -99,11 +81,11 @@ function Footer({ children }: { children: React.ReactNode }) {
 
           <div>
             <h4 className="mb-9 font-medium text-accent-foreground text-xl">
-              Legal
+              {t("footer.legal")}
             </h4>
             <ul>
-              {LEGAL.map((item) => (
-                <li key={item.label}>
+              {legal.map((item) => (
+                <li key={item.href}>
                   <Link
                     className={buttonVariants({
                       variant: "link",
@@ -119,7 +101,7 @@ function Footer({ children }: { children: React.ReactNode }) {
 
           <div>
             <h4 className="mb-9 font-medium text-accent-foreground text-xl">
-              Socials
+              {t("footer.socials")}
             </h4>
             <ul>
               {FOOTER_SOCIALS.map((item) => (
@@ -133,7 +115,6 @@ function Footer({ children }: { children: React.ReactNode }) {
                     to={item.href}
                   >
                     {item.icon}
-                    {/* {item.ariaLabel} */}
                   </Link>
                 </li>
               ))}

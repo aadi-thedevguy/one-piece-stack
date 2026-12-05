@@ -32,6 +32,12 @@ export const ThemeFormSchema = z.object({
   redirectTo: z.string().optional(),
 });
 
+export const LocaleFormSchema = z.object({
+  locale: z.enum(["en", "de", "es", "fr"]),
+  // this is useful for progressive enhancement
+  redirectTo: z.string().optional(),
+});
+
 export const DodoSubscriptionWebhookSchema = z.object({
   customer: z.object({ customer_id: z.string() }),
   subscription_id: z.string(),
