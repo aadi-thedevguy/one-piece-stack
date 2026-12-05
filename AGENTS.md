@@ -20,9 +20,6 @@ Ultracite enforces strict type safety, accessibility standards, and consistent c
 
 ---
 
-
----
-
 # One Piece Stack — AI Skills & Agent Guidance
 
 This repo includes project-local agent skills under [`docs/skills/`](docs/skills/). Start there for stack-specific patterns. Ultracite rules in this file still apply to all code changes.
@@ -31,9 +28,52 @@ This repo includes project-local agent skills under [`docs/skills/`](docs/skills
 
 See [`docs/skills/README.md`](docs/skills/README.md) for the full list, Epic Stack mapping, and `npx skills add …` install commands.
 
-**Core (Epic mirrors):** `ops-auth`, `ops-caching`, `ops-database`, `ops-deployment`, `ops-forms`, `ops-permissions`, `ops-react-patterns`, `ops-routing`, `ops-security`, `ops-testing`, `ops-ui-guidelines`
+**Core (Epic mirrors):** `ops-auth`, `ops-caching`, `ops-database`, `ops-deployment`, `ops-forms`, `ops-permissions`, `ops-react-patterns`, `ops-routing`, `ops-security`, `ops-testing`, `ops-ui-guidelines`, `ops-product-ux`
 
 **Services:** `ops-hono`, `ops-react-email`, `ops-shadcn`, `ops-prisma`, `ops-dodo-payments`, `ops-sentry`, `ops-aws-sdk`, `ops-inngest`
+
+
+## Product & UX context
+
+Position One Piece Stack in the same class of **enterprise SaaS starter** as kits like [supastarter (TanStack Start)](https://supastarter.dev/tanstack-start) — production-ready Auth, Payments, Orgs, i18n, typed API, marketing, admin — **inspired by that category, not a clone** of their branding, copy, pricing, or peach/#111010 palette.
+
+### Feature pillars (ship / extend these)
+
+- **Auth** — password, OAuth, 2FA/passkeys, roles & permissions, **superadmin**
+- **Payments** — checkout, webhooks, subscriptions (Dodo)
+- **Organizations** — create orgs, invites, member roles
+- **i18n** — locales + **language switcher** in nav; translatable mails when applicable
+- **Typed API / Hono** — extend `server/index.ts` and resource routes consistently
+- **Marketing site** — conversion-ready landing, features + **pricing** sections
+- **MDX** — blog / legal / docs content from MDX (not one-off hardcoding)
+- **SaaS Admin UI** — manage users/orgs; clear superadmin area
+- **Contact form** — marketing contact → email/CRM-friendly
+- **Offline local dev** — Docker Compose (Postgres/Redis/storage/mail preview as configured)
+- **Mails** — React Email + Resend/SES via Inngest
+- **Storage** — S3-compatible (R2/S3) uploads
+- **Monitoring** — Sentry
+- **E2E** — user-resembling Playwright/Vitest patterns (`ops-testing`)
+
+### App shell cues
+
+- Org switcher in the authenticated shell
+- Member lists with **role pills**, invite actions, seat-aware membership UX
+- Distinct **superadmin** surfaces (not mixed into normal settings)
+
+### Marketing cues
+
+- Hero + features + pricing that convert; avoid stuffing the first viewport with stats/schedules
+- Legal / docs / blog sourced from MDX
+- Language switcher visible in marketing nav
+
+### Visual direction (adapt, don’t clone)
+
+- One distinctive accent — **avoid purple AI-slop** and **don’t copy** peach / `#111010` from other starters
+- Generous radius, hairline borders, calm surfaces; **shadcn-compatible**; dark mode supported; mobile-first
+- Prefer clarity and one job per section over dense broadsheet/newspaper layouts
+- Paths use `~/` → `./app/*`; format/lint with **Ultracite / Biome**
+
+See also [`docs/skills/README.md`](docs/skills/README.md) and [`docs/skills/ops-product-ux/SKILL.md`](docs/skills/ops-product-ux/SKILL.md).
 
 ## Stack assumptions for agents
 

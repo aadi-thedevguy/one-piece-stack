@@ -27,6 +27,7 @@ Use this skill when you need to:
 
 ## One Piece Stack notes
 
+- Product/marketing UX direction: see [`ops-product-ux`](../ops-product-ux/SKILL.md) (enterprise SaaS starter class; adapt, don’t clone).
 - UI primitives: shadcn/ui + Radix under `~/components/ui/`.
 - Accessibility rules are enforced by Ultracite/Biome — see root `AGENTS.md`.
 - Forms helpers: `~/components/layout/forms.tsx`.

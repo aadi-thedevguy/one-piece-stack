@@ -2,6 +2,19 @@
 
 Project-local agent skills adapted from [Epic Stack skills](https://github.com/epicweb-dev/epic-stack/tree/main/docs/skills), tailored to this repo’s stack and design principles.
 
+
+## Product & UX context
+
+Enterprise SaaS starter positioning (same *class* as [supastarter TanStack Start](https://supastarter.dev/tanstack-start) — Auth, Payments, Orgs, i18n, typed API, marketing, admin) — **adapt, don’t clone**.
+
+- **Pillars:** Auth (+ roles/superadmin), Payments, Organizations (invites/roles), i18n language switcher, typed API/Hono, marketing site, MDX blog/legal, SaaS Admin UI, contact form, offline local dev, mails, storage, monitoring, E2E
+- **App shell:** org switcher, member lists with role pills, invite actions, clear superadmin area
+- **Marketing:** conversion landing, features + pricing, MDX legal/docs/blog, language switcher in nav
+- **Visuals:** one distinctive accent (avoid purple AI-slop and peach/#111010 clones), generous radius, hairline borders, shadcn-compatible, dark mode, mobile-first, clarity over dense layouts
+- **Engineering defaults:** `~/` path alias; Ultracite/Biome
+
+Full write-up: [`ops-product-ux`](./ops-product-ux/SKILL.md). Also mirrored in root [`AGENTS.md`](../../AGENTS.md).
+
 ## Core skills (Epic mirrors)
 
 | Skill | Mirrors | Focus |
@@ -17,6 +30,7 @@ Project-local agent skills adapted from [Epic Stack skills](https://github.com/e
 | [`ops-security`](./ops-security/SKILL.md) | `epic-security` | CSP, honeypot, Hono rate limits |
 | [`ops-testing`](./ops-testing/SKILL.md) | `epic-testing` | User-resembling tests |
 | [`ops-ui-guidelines`](./ops-ui-guidelines/SKILL.md) | `epic-ui-guidelines` | a11y, Tailwind, shadcn |
+| [`ops-product-ux`](./ops-product-ux/SKILL.md) | _(One Piece)_ | Product/UX: SaaS pillars, shell, marketing, visuals |
 
 ## Service skills (this stack)
 
