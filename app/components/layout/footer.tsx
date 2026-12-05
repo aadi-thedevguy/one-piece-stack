@@ -39,6 +39,10 @@ const LEGAL = [
     label: "Privacy Policy",
     href: "/privacy",
   },
+  {
+    label: "Cookie Policy",
+    href: "/cookie",
+  },
 ];
 
 function Footer({ children }: { children: React.ReactNode }) {
