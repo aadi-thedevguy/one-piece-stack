@@ -8,6 +8,7 @@ export const loader = ({ request }: Route.LoaderArgs) => {
   const article = requireArticle("tos");
   return data({
     title: article.title,
+    description: article.description,
     html: article.html,
     markdown: article.markdown,
     pageUrl: `${getDomainUrl(request)}/tos`,
@@ -15,10 +16,12 @@ export const loader = ({ request }: Route.LoaderArgs) => {
 };
 
 export default function TermsOfService() {
-  const { title, html, markdown, pageUrl } = useLoaderData<typeof loader>();
+  const { title, description, html, markdown, pageUrl } =
+    useLoaderData<typeof loader>();
 
   return (
     <ArticlePage
+      description={description}
       html={html}
       markdown={markdown}
       pageUrl={pageUrl}

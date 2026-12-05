@@ -16,6 +16,7 @@ export const loader = ({ params, request }: Route.LoaderArgs) => {
   const article = requireArticle(slug);
   return data({
     title: article.title,
+    description: article.description,
     html: article.html,
     markdown: article.markdown,
     pageUrl: `${getDomainUrl(request)}/articles/${article.slug}`,
@@ -23,10 +24,12 @@ export const loader = ({ params, request }: Route.LoaderArgs) => {
 };
 
 export default function ArticleSlugPage() {
-  const { title, html, markdown, pageUrl } = useLoaderData<typeof loader>();
+  const { title, description, html, markdown, pageUrl } =
+    useLoaderData<typeof loader>();
 
   return (
     <ArticlePage
+      description={description}
       html={html}
       markdown={markdown}
       pageUrl={pageUrl}

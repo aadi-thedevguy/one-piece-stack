@@ -111,6 +111,33 @@ const TOP_LEVEL_ARTICLE_SLUGS = new Set(["privacy", "tos", "cookie"]);
 export const getArticlePath = (slug: string): string =>
   TOP_LEVEL_ARTICLE_SLUGS.has(slug) ? `/${slug}` : `/articles/${slug}`;
 
+/** Index of articles for LLM tooling (`/llms.txt`). */
+export const getLlmsTxt = (siteUrl?: string): string => {
+  const articles = getAllArticles();
+  const lines = [
+    "# One Piece Stack",
+    "",
+    "> Legal and product content as Markdown for LLMs.",
+    "",
+    siteUrl
+      ? `- [Full corpus](${siteUrl}/llms-full.txt): all articles in one file`
+      : "- [Full corpus](/llms-full.txt): all articles in one file",
+    "",
+    "## Articles",
+    "",
+  ];
+
+  for (const article of articles) {
+    const path = getArticlePath(article.slug);
+    const href = siteUrl ? `${siteUrl}${path}` : path;
+    const blurb = article.description ? `: ${article.description}` : "";
+    lines.push(`- [${article.title}](${href})${blurb}`);
+  }
+
+  lines.push("");
+  return `${lines.join("\n")}\n`;
+};
+
 /** Concatenated markdown corpus for LLM tooling (`/llms-full.txt`). */
 export const getLlmsFullText = (siteUrl?: string): string => {
   const articles = getAllArticles();
