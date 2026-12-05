@@ -27,6 +27,13 @@ Production-ready SaaS Starter Kit with emphasis on Security and Scale so YOU can
 ## Features
 
 - Email/Password Auth with Email OTP, Google/Twitter Providers and Admin Dashboard with User Management.
+- Organizations with Owner / Admin / Member RBAC, invites, and an optional seat model (after enabling org onboarding).
+- Superadmin analytics shell for platform-wide insights (after enabling superadmin).
+- Internationalisation with a navbar language switcher (en / de / es / fr).
+- Markdown / MDX content pages under `content/articles` with Copy as Markdown and `llms.txt`.
+- MCP server tools for agent clients (`/api/mcp`) — see [docs/mcp.md](docs/mcp.md) after enabling MCP.
+- Offline-friendly local services via Docker Compose (Postgres, Redis, Garage, Mailpit).
+- React Email preview (`pnpm email:dev`) and Playwright e2e smoke tests.
 - Customizable Copy Writing Components and Pages like Privacy Policy, Terms of Service, Cookie Policy, Testimonials, Product Demo, Pricing, FAQ etc.
 - Health check route
 - Dark Mode Support
@@ -211,10 +218,15 @@ pnpm dlx one-piece-app
 
 Replace .env.example with .env and fill in the values.
 
-Start Local Database:
+Start local infra:
 
 ```sh
-docker-compose up -d
+# Baseline (Postgres + Redis from docker-compose.yaml)
+docker compose up -d
+
+# After enabling offline local services:
+# pnpm dev:offline
+# → starts postgres, redis, garage, and mailpit
 ```
 
 Generate Prisma Client Types and Seed the Database:
@@ -246,10 +258,139 @@ docker run -p 3000:3000 my-app
 
 #### Other Available Scripts
 
-- `pnpm check`: Run Oxlint
+- `pnpm check`: Run Oxlint / Ultracite checks
 - `pnpm db:push`: Push schema changes to database
 - `pnpm db:studio`: Open database studio UI
 - `pnpm db:seed`: Seeding the Database
+- `pnpm email:dev`: React Email preview on port 5000
+- `pnpm test:e2e` / `pnpm test:e2e:ui` / `pnpm test:e2e:ci`: Playwright smoke tests
+- `pnpm dev:inngest`: Inngest Dev Server CLI
+- `pnpm dev:offline`: Local Docker infra (after enabling offline services)
+
+## Enterprise guides
+
+These sections document the intended end-state of the starter (orgs, i18n, MDX, offline, MCP, skills, email preview, e2e). Some paths land via feature PRs — where a file is not on `main` yet, treat the steps as the convention to follow after enabling that capability.
+
+### Offline / local services
+
+Run production-shaped dependencies locally without cloud accounts for storage, email catch, or background jobs.
+
+1. Copy `.env.example` → `.env`.
+2. Boot infra (after offline services are enabled):
+
+   ```sh
+   pnpm dev:offline
+   # equivalent: docker compose up -d postgres redis garage mailpit
+   ```
+
+3. In separate terminals:
+
+   ```sh
+   pnpm dev
+   pnpm dev:inngest   # INNGEST_DEV=1 → http://localhost:3000/api/inngest
+   ```
+
+| Service  | Ports                      | Notes |
+| -------- | -------------------------- | ----- |
+| Postgres | `5432`                     | `admin` / `admin` / `one-piece-db` |
+| Redis    | `6379`                     | Optional cache / rate limits |
+| Garage   | `3900` S3, `3903` admin UI | Config: `docker/garage/garage.toml` |
+| Mailpit  | `1025` SMTP, `8025` UI     | Inbox: http://localhost:8025 |
+| Inngest  | CLI (not Docker)           | `pnpm dev:inngest` |
+
+**Garage (S3-compatible):** Compose defaults match `.env.example` (`AWS_*`, `BUCKET_NAME`, path-style). Admin UI: http://localhost:3903 (token from `docker/garage/garage.toml`).
+
+**Mailpit:** Set `EMAIL_PROVIDER=mailpit` with `SMTP_HOST=127.0.0.1` and `SMTP_PORT=1025`. Production keeps `resend` or `ses`.
+
+**Skipping Sentry / Plausible:** Leave `SENTRY_DSN` and `PLAUSIBLE_SCRIPT_URL` empty in development — neither service is injected when unset.
+
+Full walkthrough (after offline PR): [docs/local-services.md](docs/local-services.md).
+
+### Internationalisation
+
+After enabling i18n:
+
+- Dictionaries live under `app/locales/` in scopes `shared`, `marketing`, and `saas`.
+- Supported locales: `en`, `de`, `es`, `fr` (`SUPPORTED_LOCALES` in `app/locales/index.ts`).
+- Navbar switcher: `app/components/layout/locale-switch.tsx` posts to `/resources/locale-switch` and persists via cookie (`app/lib/locale.server.ts`).
+- In components, use `useTranslation(scope)` from `app/lib/i18n.ts`.
+
+**Adding a locale**
+
+1. Add the code to `SUPPORTED_LOCALES` and `localeLabels`.
+2. Create `app/locales/{shared,marketing,saas}/<code>.ts` with the same keys as English.
+3. Register the catalogs in `app/locales/index.ts`.
+4. Confirm the navbar dropdown lists the new label.
+
+### Markdown content pages
+
+After enabling markdown content:
+
+1. Drop `.md` / `.mdx` files in `content/articles/` (slug = filename without extension). Optional YAML frontmatter: `title`, `description`.
+2. Build-time loader: `app/lib/content/articles.ts` (`import.meta.glob`, eager raw).
+3. Route: `/articles/:slug` → `app/routes/_marketing/articles/$slug.tsx` with `ArticlePage` + **Copy as Markdown** (`app/components/content/copy-page-menu.tsx`).
+4. LLM-friendly indexes: `/llms.txt` and `/llms-full.txt` under `app/routes/_seo/`.
+
+Replace hard-coded legal/marketing copy with articles when you want a single markdown source of truth.
+
+### MCP server
+
+After enabling MCP tools, the app exposes a Model Context Protocol server over Streamable HTTP at `/api/mcp`.
+
+- Auth: session cookie `en_session` **or** `Authorization: Bearer ops_…` API token.
+- Consumer tools: notes CRUD (ownership-enforced). Admin tools: user list/get (admin role only).
+- Implementation: `server/mcp/` (tools under `server/mcp/tools/`).
+- Cursor config example and curl smoke test: [docs/mcp.md](docs/mcp.md).
+
+Extend by adding a registrar under `server/mcp/tools/`, validating with Zod, and appending it to `toolRegistrars` in `server/mcp/tools/index.ts`.
+
+### Agent skills / AGENTS.md
+
+- Root [AGENTS.md](AGENTS.md) holds Ultracite rules plus One Piece Stack agent guidance.
+- Project skills (after enabling skills docs): `docs/skills/` — start at [docs/skills/README.md](docs/skills/README.md).
+- Core mirrors of Epic Stack patterns: `ops-auth`, `ops-database`, `ops-routing`, `ops-testing`, `ops-product-ux`, etc.
+- Optional upstream installs via `npx skills add …` (Hono, Prisma, React Email, Dodo, Sentry, AWS SDK) — lockfile: `skills-lock.json`; curated copies may also live under `.agents/skills/`.
+
+Prefer repo skills for day-to-day edits; install vendor skills when you need deeper upstream docs.
+
+### React Email preview
+
+Transactional templates live in `app/components/mails/`. Preview them in the browser:
+
+```sh
+pnpm email:dev
+# → http://localhost:5000 (after email CLI wiring: --dir ./app/components/mails)
+```
+
+Templates should export `PreviewProps` for sample data in the CLI. Mailpit catches SMTP in offline mode; React Email preview is for layout/content review and does not replace Mailpit.
+
+### Playwright e2e
+
+Smoke tests live in `e2e/` and target the React Router app on port **3000**.
+
+```sh
+pnpm test:e2e        # headless (starts `pnpm dev` unless PLAYWRIGHT_BASE_URL is set)
+pnpm test:e2e:ui     # Playwright UI mode
+pnpm test:e2e:ci     # CI-friendly list reporter
+```
+
+Coverage today: home, `/login`, `/contact`. Authenticated login runs only when `E2E_USERNAME` and `E2E_PASSWORD` are set — auth-heavy org/superadmin flows stay optional so local/CI runs stay green without seeded credentials.
+
+Install browsers once: `pnpm exec playwright install`.
+
+### Organizations (RBAC) & Superadmin
+
+**Organizations** (after enabling org onboarding):
+
+- System roles: **Owner > Admin > Member** (`app/lib/organisation.ts`).
+- Routes under `app/routes/organisation/$slug/` (dashboard, layout) and onboarding at `app/routes/onboarding/organisation.tsx`.
+- Invites, role badges, and optional seat limits for future billing gates — UI shows capacity; payment enforcement is separate.
+
+**Superadmin** (after enabling superadmin analytics):
+
+- Distinct shell under `app/routes/superadmin/` (not mixed into normal settings).
+- Platform insights (users, orgs, activity) via `app/lib/analytics.server.ts` and `app/components/superadmin/`.
+- Gate with a superadmin check (e.g. `userIsSuperadmin`) — keep consumer admin (`/admin`) and platform superadmin separate.
 
 ## Deployment
 
