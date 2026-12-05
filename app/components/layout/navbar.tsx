@@ -20,10 +20,11 @@ export default function Navbar({ children }: { children: React.ReactNode }) {
             {t("nav.pricing")}
           </Button>
         </Link>
-      </nav>
-      <div className="flex grow items-center justify-end gap-3 sm:gap-4">
-        <LocaleSwitch userPreference={locale} />
-        {children}
+        <Link aria-label="Contact Page" to="/contact">
+          <Button size="lg" variant="link">
+            Contact
+          </Button>
+        </Link>
       </div>
     </header>
   );

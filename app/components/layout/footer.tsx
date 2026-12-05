@@ -15,7 +15,8 @@ const FOOTER_SOCIALS = [
     icon: <TwitterLogoIcon className="h-6 w-6" />,
     href: "https://twitter.com/Aadi__khare",
   },
-] as const;
+];
+
 
 function Footer({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
@@ -52,12 +53,9 @@ function Footer({ children }: { children: React.ReactNode }) {
           <p className="mb-1.5 text-card-foreground uppercase tracking-[5px]">
             {t("footer.contact")}
           </p>
-          <a
-            className={buttonVariants({ variant: "link" })}
-            href="mailto:email@aditykhare.com"
-          >
-            <span className="text-xl">email@aditykhare.com</span>
-          </a>
+          <Link className={buttonVariants({ variant: "link" })} to="/contact">
+            <span className="text-xl">Contact Us</span>
+          </Link>
         </div>
 
         <div className="flex w-full flex-col gap-8 md:flex-row md:justify-between md:gap-0 lg:w-2/3 xl:w-7/12">
