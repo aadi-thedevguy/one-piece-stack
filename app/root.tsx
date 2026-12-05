@@ -17,6 +17,7 @@ import { AuthenticityTokenProvider } from "remix-utils/csrf/react";
 import { HoneypotProvider } from "remix-utils/honeypot/react";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import Footer from "~/components/layout/footer";
+import { LocaleSwitch } from "~/components/layout/locale-switch";
 import Navbar from "~/components/layout/navbar";
 import { EpicProgress } from "~/components/layout/progress-bar";
 import { EpicToaster } from "~/components/layout/sonner";
@@ -30,6 +31,8 @@ import { useNonce } from "~/lib/client/nonce-provider";
 import { csrf } from "~/lib/csrf.server";
 import { getEnv } from "~/lib/env.server";
 import { honeypot } from "~/lib/honeypot.server";
+import { useTranslation } from "~/lib/i18n";
+import { getLocale } from "~/lib/locale.server";
 import { getTheme, type Theme } from "~/lib/theme.server";
 import { getToast } from "~/lib/toast.server";
 import { combineHeaders, getDomainUrl, getImgSrc } from "~/lib/utils";
@@ -149,6 +152,7 @@ export async function loader({ request }: Route.LoaderArgs) {
         path: new URL(request.url).pathname,
         userPrefs: {
           theme: getTheme(request),
+          locale: getLocale(request),
         },
       },
       ENV: getEnv(),
@@ -171,17 +175,19 @@ function Document({
   children,
   nonce,
   theme = "light",
+  lang = "en",
   env = {},
 }: {
   children: React.ReactNode;
   nonce: string;
   theme?: Theme;
+  lang?: string;
   env?: Record<string, string | undefined>;
   allowIndexing?: boolean;
 }) {
   const allowIndexing = ENV.ALLOW_INDEXING !== "false";
   return (
-    <html className={`${theme}`} lang="en">
+    <html className={`${theme}`} lang={lang}>
       <head>
         <ClientHintCheck nonce={nonce} />
         <Meta />
@@ -217,8 +223,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const layoutData = useLoaderData<typeof loader | null>();
   const nonce = useNonce();
   const theme = useTheme();
+  const locale = layoutData?.requestInfo.userPrefs.locale ?? "en";
   return (
-    <Document env={layoutData?.ENV} nonce={nonce} theme={theme}>
+    <Document env={layoutData?.ENV} lang={locale} nonce={nonce} theme={theme}>
       {children}
     </Document>
   );
@@ -227,6 +234,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 function App() {
   const loaderData = useLoaderData<typeof loader>();
   const theme = useTheme();
+  const { t } = useTranslation();
+  const loginLabel = t("nav.login");
   useToast(loaderData.toast);
 
   return (
@@ -236,12 +245,15 @@ function App() {
     >
       <div className="flex h-screen flex-col justify-between">
         <Navbar>
-          <div className="flex items-center gap-10">
+          <div className="flex items-center gap-4 sm:gap-6">
+            <LocaleSwitch
+              userPreference={loaderData.requestInfo.userPrefs.locale}
+            />
             {loaderData.user ? (
               <UserDropdown />
             ) : (
-              <Button asChild size="lg" variant="default">
-                <Link to="/login">Log In</Link>
+              <Button asChild size="lg" type="button" variant="default">
+                <Link to="/login">{loginLabel}</Link>
               </Button>
             )}
           </div>

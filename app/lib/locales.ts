@@ -1,3 +1,7 @@
+/**
+ * Currency helpers based on Accept-Language.
+ * For UI string localization, see `~/lib/i18n`, `~/lib/locale.server`, and `~/locales`.
+ */
 import { getClientLocales } from "remix-utils/locales/server";
 import { CURRENCIES } from "~/constants/index";
 
