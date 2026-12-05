@@ -76,15 +76,15 @@ export function AnalyticsCharts({
   eventBreakdown,
 }: AnalyticsChartsProps) {
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>User signups</CardTitle>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="shadow-none">
+        <CardHeader className="border-border border-b pb-4">
+          <CardTitle className="text-base">User signups</CardTitle>
           <CardDescription>
             New accounts over the selected range
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-5">
           <ChartContainer
             className="h-[260px] w-full"
             config={signupChartConfig}
@@ -111,14 +111,14 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Subscription status</CardTitle>
+      <Card className="shadow-none">
+        <CardHeader className="border-border border-b pb-4">
+          <CardTitle className="text-base">Subscription status</CardTitle>
           <CardDescription>
             Breakdown by current subscription status
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-5">
           <ChartContainer
             className="h-[260px] w-full"
             config={statusChartConfig}
@@ -161,14 +161,14 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Plan distribution</CardTitle>
+      <Card className="shadow-none">
+        <CardHeader className="border-border border-b pb-4">
+          <CardTitle className="text-base">Plan distribution</CardTitle>
           <CardDescription>
             Users by plan (includes unsubscribed)
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-5">
           <ChartContainer className="h-[260px] w-full" config={planChartConfig}>
             <BarChart accessibilityLayer data={planBreakdown}>
               <CartesianGrid vertical={false} />
@@ -186,12 +186,12 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Tracked events</CardTitle>
+      <Card className="shadow-none">
+        <CardHeader className="border-border border-b pb-4">
+          <CardTitle className="text-base">Tracked events</CardTitle>
           <CardDescription>Event volume by type in range</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-5">
           <ChartContainer
             className="h-[260px] w-full"
             config={eventChartConfig}

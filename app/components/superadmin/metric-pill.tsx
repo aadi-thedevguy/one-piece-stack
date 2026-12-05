@@ -1,5 +1,4 @@
 import type { LucideIcon } from "lucide-react";
-import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 
 interface MetricPillProps {
@@ -10,6 +9,10 @@ interface MetricPillProps {
   value: string | number;
 }
 
+/**
+ * Enterprise metric card (hairline border, quiet hierarchy).
+ * Kept as MetricPill export name for existing imports.
+ */
 export function MetricPill({
   label,
   value,
@@ -20,22 +23,24 @@ export function MetricPill({
   return (
     <div
       className={cn(
-        "flex min-w-[9.5rem] flex-col gap-1 rounded-full border border-border/80 bg-muted/40 px-4 py-3",
+        "flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-background p-4",
         className
       )}
     >
-      <div className="flex items-center gap-2 text-muted-foreground text-xs uppercase tracking-wide">
-        {Icon ? <Icon aria-hidden className="h-3.5 w-3.5" /> : null}
-        <span>{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-medium text-muted-foreground text-xs tracking-wide">
+          {label}
+        </p>
+        {Icon ? (
+          <Icon aria-hidden className="h-4 w-4 text-muted-foreground/80" />
+        ) : null}
       </div>
-      <div className="flex items-baseline gap-2">
-        <span className="font-semibold text-2xl tabular-nums tracking-tight">
+      <div className="flex items-end justify-between gap-2">
+        <p className="font-semibold text-2xl tabular-nums tracking-tight">
           {value}
-        </span>
+        </p>
         {hint ? (
-          <Badge className="font-normal" variant="secondary">
-            {hint}
-          </Badge>
+          <span className="pb-0.5 text-muted-foreground text-xs">{hint}</span>
         ) : null}
       </div>
     </div>

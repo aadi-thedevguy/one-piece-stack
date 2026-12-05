@@ -36,15 +36,16 @@ import {
 import { userIdContext } from "~/context";
 import { userIsSuperadmin } from "~/lib/analytics.server";
 import { prisma } from "~/lib/db.server";
+import { cn } from "~/lib/utils";
 import { requireUserMiddleware } from "~/middleware.server";
 
 export const middleware = [requireUserMiddleware];
 
 const RANGE_OPTIONS = [
-  { value: "7d", label: "Last 7 days", days: 7 },
-  { value: "30d", label: "Last 30 days", days: 30 },
-  { value: "90d", label: "Last 90 days", days: 90 },
-  { value: "all", label: "All time", days: null },
+  { value: "7d", label: "7d", days: 7 },
+  { value: "30d", label: "30d", days: 30 },
+  { value: "90d", label: "90d", days: 90 },
+  { value: "all", label: "All", days: null },
 ] as const;
 
 type RangeValue = (typeof RANGE_OPTIONS)[number]["value"];
@@ -246,28 +247,30 @@ export default function SuperadminDashboardRoute() {
   const [searchParams] = useSearchParams();
 
   return (
-    <div className="container mx-auto space-y-8 py-10">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-muted-foreground text-sm uppercase tracking-[0.2em]">
-            Superadmin
+    <div className="space-y-8">
+      <header className="flex flex-col gap-4 border-border border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-muted-foreground text-xs uppercase tracking-[0.16em]">
+            Insights
           </p>
-          <h1 className="font-bold text-3xl tracking-tight">
-            Analytics dashboard
-          </h1>
-          <p className="mt-2 max-w-2xl text-muted-foreground">
-            Platform metrics across signed-up users and subscriptions. Event
-            tracking can be disabled from the{" "}
+          <h2 className="font-semibold text-2xl tracking-tight">
+            Product analytics
+          </h2>
+          <p className="max-w-xl text-muted-foreground text-sm">
+            Signups, active users, and subscription proxies from User +
+            Subscription data. Event tracking can be disabled in{" "}
             <Link
-              className="underline underline-offset-4"
+              className="underline underline-offset-2"
               to="/admin/dashboard"
             >
-              admin dashboard
+              admin settings
             </Link>
             .
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+
+        <fieldset className="m-0 inline-flex w-fit items-center rounded-md border border-border bg-background p-0.5">
+          <legend className="sr-only">Date range</legend>
           {RANGE_OPTIONS.map((option) => {
             const nextParams = new URLSearchParams(searchParams);
             nextParams.set("range", option.value);
@@ -275,25 +278,32 @@ export default function SuperadminDashboardRoute() {
             return (
               <Button
                 asChild
+                className={cn(
+                  "h-8 rounded-sm px-3 text-xs shadow-none",
+                  isActive ? "" : "text-muted-foreground"
+                )}
                 key={option.value}
                 size="sm"
-                variant={isActive ? "default" : "outline"}
+                variant={isActive ? "secondary" : "ghost"}
               >
                 <Link to={`?${nextParams.toString()}`}>{option.label}</Link>
               </Button>
             );
           })}
-        </div>
-      </div>
+        </fieldset>
+      </header>
 
-      <div className="flex flex-wrap gap-3">
+      <section
+        aria-label="Key metrics"
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+      >
         <MetricPill
           icon={Users}
           label="Total users"
           value={metrics.totalUsers}
         />
         <MetricPill
-          hint="active"
+          hint="currently active"
           icon={UserCheck}
           label="Active users"
           value={metrics.activeUsers}
@@ -306,21 +316,22 @@ export default function SuperadminDashboardRoute() {
         />
         <MetricPill
           icon={CreditCard}
-          label="Active subs"
+          label="Active subscriptions"
           value={metrics.activeSubscriptions}
         />
         <MetricPill
-          hint="proxy"
+          hint="normalized /mo"
           icon={DollarSign}
           label="MRR proxy"
           value={metrics.mrrProxy}
         />
         <MetricPill
+          hint={range}
           icon={Activity}
-          label="Events in range"
+          label="Tracked events"
           value={metrics.eventsInRange}
         />
-      </div>
+      </section>
 
       <AnalyticsCharts
         eventBreakdown={eventBreakdown}
@@ -329,21 +340,21 @@ export default function SuperadminDashboardRoute() {
         subscriptionStatus={subscriptionStatus}
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent events</CardTitle>
+      <Card className="shadow-none">
+        <CardHeader className="border-border border-b pb-4">
+          <CardTitle className="text-base">Recent events</CardTitle>
           <CardDescription>
-            Latest tracked product events. organisationId is optional for future
-            org analytics.
+            Latest product events. organisationId is optional for future org
+            analytics.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-5">
           {recentEvents.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               No events recorded for this range.
             </p>
           ) : (
-            <div className="rounded-md border">
+            <div className="overflow-hidden rounded-md border border-border">
               <Table>
                 <TableHeader>
                   <TableRow>

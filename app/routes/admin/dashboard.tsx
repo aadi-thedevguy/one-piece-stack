@@ -419,7 +419,7 @@ export default function AdminUsersRoute() {
         </div>
         {isSuperadmin ? (
           <Button asChild variant="outline">
-            <Link to="/superadmin/dashboard">Open analytics</Link>
+            <Link to="/superadmin/dashboard">Open Superadmin</Link>
           </Button>
         ) : null}
       </div>
