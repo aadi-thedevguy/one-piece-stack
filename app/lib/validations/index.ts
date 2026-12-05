@@ -33,7 +33,7 @@ export const ThemeFormSchema = z.object({
 });
 
 export const LocaleFormSchema = z.object({
-  locale: z.enum(["en", "es", "fr"]),
+  locale: z.enum(["en", "de", "es", "fr"]),
   // this is useful for progressive enhancement
   redirectTo: z.string().optional(),
 });

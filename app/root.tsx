@@ -17,7 +17,6 @@ import { AuthenticityTokenProvider } from "remix-utils/csrf/react";
 import { HoneypotProvider } from "remix-utils/honeypot/react";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import Footer from "~/components/layout/footer";
-import { LocaleSwitch } from "~/components/layout/locale-switch";
 import Navbar from "~/components/layout/navbar";
 import { EpicProgress } from "~/components/layout/progress-bar";
 import { EpicToaster } from "~/components/layout/sonner";
@@ -245,10 +244,7 @@ function App() {
     >
       <div className="flex h-screen flex-col justify-between">
         <Navbar>
-          <div className="flex items-center gap-4 sm:gap-6">
-            <LocaleSwitch
-              userPreference={loaderData.requestInfo.userPrefs.locale}
-            />
+          <div className="flex items-center gap-3 sm:gap-4">
             {loaderData.user ? (
               <UserDropdown />
             ) : (

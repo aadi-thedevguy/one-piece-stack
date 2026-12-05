@@ -1,4 +1,4 @@
-export const en = {
+export const sharedEn = {
   "nav.home": "Home",
   "nav.pricing": "Pricing",
   "nav.login": "Log In",
@@ -16,8 +16,9 @@ export const en = {
   "footer.tos": "Terms of Service",
   "footer.privacy": "Privacy Policy",
   "locale.en": "English",
+  "locale.de": "Deutsch",
   "locale.es": "Español",
   "locale.fr": "Français",
 } as const;
 
-export default en;
+export default sharedEn;

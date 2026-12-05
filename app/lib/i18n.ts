@@ -2,7 +2,12 @@ import { parseWithZod } from "@conform-to/zod";
 import { useFetchers } from "react-router";
 import { useRequestInfo } from "~/lib/request-info";
 import { LocaleFormSchema } from "~/lib/validations";
-import { createTranslator, DEFAULT_LOCALE, type Locale } from "~/locales";
+import {
+  createTranslator,
+  DEFAULT_LOCALE,
+  type Locale,
+  type MessageScope,
+} from "~/locales";
 
 function useOptimisticLocale(): Locale | undefined {
   const fetchers = useFetchers();
@@ -33,9 +38,10 @@ export function useLocale(): Locale {
 
 /**
  * Bound `t(key)` helper for the active locale.
+ * Pass a scope (`marketing` | `saas`) to merge that surface with shared chrome.
  */
-export function useTranslation() {
+export function useTranslation(scope: MessageScope = "shared") {
   const locale = useLocale();
-  const t = createTranslator(locale);
+  const t = createTranslator(locale, scope);
   return { t, locale };
 }

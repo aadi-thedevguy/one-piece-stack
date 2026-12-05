@@ -78,13 +78,16 @@ export function LocaleSwitch({
             className="gap-2"
             size="sm"
             type="button"
-            variant="ghost"
+            variant="outline"
           >
             <LanguagesIcon aria-hidden="true" className="h-4 w-4" />
+            <span aria-hidden="true" className="font-semibold uppercase">
+              {locale}
+            </span>
             <span className="hidden sm:inline">{localeLabels[locale]}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-40">
+        <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuLabel>{t("nav.language")}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             onValueChange={(nextLocale) => {
@@ -103,6 +106,9 @@ export function LocaleSwitch({
                 key={supportedLocale}
                 value={supportedLocale}
               >
+                <span className="mr-2 font-semibold uppercase">
+                  {supportedLocale}
+                </span>
                 {localeLabels[supportedLocale]}
               </DropdownMenuRadioItem>
             ))}

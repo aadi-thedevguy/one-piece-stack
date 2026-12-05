@@ -1,6 +1,6 @@
-import type { en } from "./en";
+import type { sharedEn } from "./en";
 
-export const es = {
+export const sharedEs = {
   "nav.home": "Inicio",
   "nav.pricing": "Precios",
   "nav.login": "Iniciar sesión",
@@ -18,8 +18,9 @@ export const es = {
   "footer.tos": "Términos del servicio",
   "footer.privacy": "Política de privacidad",
   "locale.en": "English",
+  "locale.de": "Deutsch",
   "locale.es": "Español",
   "locale.fr": "Français",
-} satisfies Record<keyof typeof en, string>;
+} satisfies Record<keyof typeof sharedEn, string>;
 
-export default es;
+export default sharedEs;
