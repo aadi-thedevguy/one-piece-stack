@@ -37,7 +37,13 @@ export function ContactEmail({ name, email, issue }: ContactEmailProps) {
           <E.Text style={paragraphStyles}>
             <strong>Issue:</strong>
           </E.Text>
-          <E.Text style={{ ...paragraphStyles, textAlign: "left" as const }}>
+          <E.Text
+            style={{
+              ...paragraphStyles,
+              textAlign: "left" as const,
+              whiteSpace: "pre-wrap" as const,
+            }}
+          >
             {issue}
           </E.Text>
           <E.Hr style={hr} />

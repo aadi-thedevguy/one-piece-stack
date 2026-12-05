@@ -61,6 +61,7 @@ export async function action({ request }: Route.ActionArgs) {
   const response = await sendEmail({
     to: supportEmail,
     subject: `Customer query from ${name}`,
+    replyTo: email,
     react: <ContactEmail email={email} issue={issue} name={name} />,
   });
 
