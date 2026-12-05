@@ -33,6 +33,7 @@
     "@hono/node-server": "^1.19.7",
     "@mjackson/form-data-parser": "^0.7.0",
     "@mjackson/headers": "^0.10.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nasa-gcn/remix-seo": "^2.0.1",
     "@nichtsam/helmet": "^0.3.1",
     "@oslojs/crypto": "^1.0.1",
