@@ -1,8 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { prisma } from "~/lib/db.server";
 import { assertMcpAdmin, McpAuthError } from "../auth";
-import type { McpToolResult, RegisterToolsOptions } from "../types";
+import type { RegisterToolsOptions } from "../types";
 
 const listUsersSchema = z.object({
   limit: z.number().int().min(1).max(100).optional().default(20),
@@ -26,14 +27,16 @@ const safeUserSelect = {
   roles: { select: { name: true } },
 } as const;
 
-function textResult(payload: unknown, isError = false): McpToolResult {
+function textResult(payload: unknown, isError = false): CallToolResult {
   return {
-    content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+    content: [
+      { type: "text" as const, text: JSON.stringify(payload, null, 2) },
+    ],
     isError,
   };
 }
 
-function errorResult(message: string): McpToolResult {
+function errorResult(message: string): CallToolResult {
   return textResult({ error: message }, true);
 }
 
@@ -53,7 +56,7 @@ export function registerAdminUserTools(
         "Admin only. List users with safe profile fields (no passwords or secrets).",
       inputSchema: listUsersSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpAdmin(auth);
         const { limit, cursor, query } = listUsersSchema.parse(args);
@@ -90,7 +93,7 @@ export function registerAdminUserTools(
         "Admin only. Fetch one user by id with safe profile fields only.",
       inputSchema: getUserSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpAdmin(auth);
         const { userId } = getUserSchema.parse(args);
@@ -129,7 +132,7 @@ function serializeUser(user: {
   };
 }
 
-function mapToolError(error: unknown): McpToolResult {
+function mapToolError(error: unknown): CallToolResult {
   if (error instanceof McpAuthError) {
     return errorResult(error.message);
   }

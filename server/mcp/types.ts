@@ -19,11 +19,6 @@ export interface McpAuthContext {
   userId: string;
 }
 
-export interface McpToolResult {
-  content: Array<{ type: "text"; text: string }>;
-  isError?: boolean;
-}
-
 export interface RegisterToolsOptions {
   auth: McpAuthContext;
   hasPermission: (permission: PermissionString) => boolean;

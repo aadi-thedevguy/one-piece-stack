@@ -1,8 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { prisma } from "~/lib/db.server";
 import { assertMcpPermission, McpAuthError } from "../auth";
-import type { McpToolResult, RegisterToolsOptions } from "../types";
+import type { RegisterToolsOptions } from "../types";
 
 const noteIdSchema = z.object({
   noteId: z.string().cuid(),
@@ -33,14 +34,16 @@ const noteSelect = {
   ownerId: true,
 } as const;
 
-function textResult(payload: unknown, isError = false): McpToolResult {
+function textResult(payload: unknown, isError = false): CallToolResult {
   return {
-    content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+    content: [
+      { type: "text" as const, text: JSON.stringify(payload, null, 2) },
+    ],
     isError,
   };
 }
 
-function errorResult(message: string): McpToolResult {
+function errorResult(message: string): CallToolResult {
   return textResult({ error: message }, true);
 }
 
@@ -57,7 +60,7 @@ export function registerNoteTools(
       description: "List notes owned by the authenticated user.",
       inputSchema: listNotesSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpPermission(auth, "read:note:own");
         const { limit, cursor } = listNotesSchema.parse(args);
@@ -82,7 +85,7 @@ export function registerNoteTools(
       description: "Get a single note by id. Only notes you own are returned.",
       inputSchema: noteIdSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpPermission(auth, "read:note:own");
         const { noteId } = noteIdSchema.parse(args);
@@ -105,7 +108,7 @@ export function registerNoteTools(
       description: "Create a note owned by the authenticated user.",
       inputSchema: createNoteSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpPermission(auth, "create:note:own");
         const data = createNoteSchema.parse(args);
@@ -132,7 +135,7 @@ export function registerNoteTools(
         "Update title and/or content of a note you own. At least one field required.",
       inputSchema: updateNoteSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpPermission(auth, "update:note:own");
         const data = updateNoteSchema.parse(args);
@@ -168,7 +171,7 @@ export function registerNoteTools(
       description: "Delete a note you own.",
       inputSchema: noteIdSchema.shape,
     },
-    async (args) => {
+    async (args, _extra) => {
       try {
         assertMcpPermission(auth, "delete:note:own");
         const { noteId } = noteIdSchema.parse(args);
@@ -187,7 +190,7 @@ export function registerNoteTools(
   );
 }
 
-function mapToolError(error: unknown): McpToolResult {
+function mapToolError(error: unknown): CallToolResult {
   if (error instanceof McpAuthError) {
     return errorResult(error.message);
   }
