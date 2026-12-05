@@ -12,6 +12,7 @@ import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import { Spacer } from "~/components/layout/spacer";
 import { Button } from "~/components/ui/button";
 import { adminPlaceholderAvatar } from "~/constants/keys";
+import { userIsSuperadmin } from "~/lib/analytics.server";
 import { requireUserId } from "~/lib/auth/auth.server";
 import { prisma } from "~/lib/db.server";
 import { getUserImgSrc, useDoubleCheck } from "~/lib/utils";
@@ -43,6 +44,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     user,
     userJoinedDisplay: user.createdAt.toLocaleDateString(),
     subscription: user.subscription,
+    isSuperadmin: await userIsSuperadmin(userId),
   };
 }
 
@@ -51,6 +53,7 @@ export default function ProfileRoute() {
   const user = data.user;
   const userDisplayName = user.name ?? user.username;
   const isAdmin = user.roles.some((role) => role.name === "admin");
+  const isSuperadmin = data.isSuperadmin;
   const fetcher = useFetcher();
   const dc = useDoubleCheck();
 
@@ -103,6 +106,17 @@ export default function ProfileRoute() {
                 <Link className="flex items-center gap-1" to="/admin/dashboard">
                   <LayoutDashboard className="h-4 w-4" />
                   <span>Admin</span>
+                </Link>
+              </Button>
+            )}
+            {isSuperadmin && (
+              <Button asChild variant="outline">
+                <Link
+                  className="flex items-center gap-1"
+                  to="/superadmin/dashboard"
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  <span>Analytics</span>
                 </Link>
               </Button>
             )}
