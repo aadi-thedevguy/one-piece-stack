@@ -76,12 +76,31 @@ export async function findActiveApiTokenUser(rawToken: string) {
       user: {
         select: {
           id: true,
+          email: true,
           active: true,
           roles: {
+            where: { scope: "platform" },
             select: {
               name: true,
               permissions: {
                 select: { action: true, entity: true, access: true },
+              },
+            },
+          },
+          organisationMemberships: {
+            take: 1,
+            select: {
+              organisationId: true,
+              organisation: {
+                select: { id: true, name: true, slug: true },
+              },
+              role: {
+                select: {
+                  name: true,
+                  permissions: {
+                    select: { action: true, entity: true, access: true },
+                  },
+                },
               },
             },
           },
@@ -109,7 +128,9 @@ export async function findActiveApiTokenUser(rawToken: string) {
   return {
     tokenId: token.id,
     userId: token.user.id,
+    email: token.user.email,
     roles: token.user.roles,
+    membership: token.user.organisationMemberships[0] ?? null,
   };
 }
 

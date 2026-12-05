@@ -1,5 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { mcpAuthHasPermission, mcpAuthIsAdmin } from "./auth";
+import {
+  mcpAuthHasPermission,
+  mcpAuthIsAdmin,
+  mcpAuthIsOrgOwner,
+  mcpAuthIsSuperadmin,
+} from "./auth";
 import { registerAllTools } from "./tools";
 import type { McpAuthContext } from "./types";
 
@@ -12,6 +17,8 @@ export function createAppMcpServer(auth: McpAuthContext): McpServer {
   registerAllTools(server, {
     auth,
     isAdmin: mcpAuthIsAdmin(auth),
+    isOrgOwner: mcpAuthIsOrgOwner(auth),
+    isSuperadmin: mcpAuthIsSuperadmin(auth),
     hasPermission: (permission) => mcpAuthHasPermission(auth, permission),
   });
 

@@ -47,6 +47,21 @@ async function handleMcpRequest(c: Context) {
     );
   }
 
+  if (auth.isTrialExpired && !auth.isSuperadmin) {
+    return c.json(
+      {
+        jsonrpc: "2.0",
+        error: {
+          code: -32_000,
+          message:
+            "Forbidden: your organisation's free trial has expired — the Owner must upgrade to a paid plan",
+        },
+        id: null,
+      },
+      403
+    );
+  }
+
   const mcpServer = createAppMcpServer(auth);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

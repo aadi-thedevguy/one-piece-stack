@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { RegisterToolsOptions } from "../types";
 import { registerNoteTools } from "./notes";
+import { registerOrganisationTools } from "./organisation";
 import { registerAdminUserTools } from "./users";
 
 export type ToolRegistrar = (
@@ -14,6 +15,7 @@ export type ToolRegistrar = (
 export const toolRegistrars: ToolRegistrar[] = [
   registerNoteTools,
   registerAdminUserTools,
+  registerOrganisationTools,
 ];
 
 export function registerAllTools(

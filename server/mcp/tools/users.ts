@@ -1,14 +1,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Prisma } from "prisma/generated/client";
 import { z } from "zod";
 import { prisma } from "~/lib/db.server";
-import { assertMcpAdmin, McpAuthError } from "../auth";
-import type { RegisterToolsOptions } from "../types";
+import { McpAuthError, mcpAuthHasPermission } from "../auth";
+import type { McpAuthContext, RegisterToolsOptions } from "../types";
 
 const listUsersSchema = z.object({
   limit: z.number().int().min(1).max(100).optional().default(20),
   cursor: z.string().cuid().optional(),
   query: z.string().min(1).max(100).optional(),
+  organisationId: z.string().cuid().optional(),
 });
 
 const getUserSchema = z.object({
@@ -24,7 +26,15 @@ const safeUserSelect = {
   active: true,
   createdAt: true,
   updatedAt: true,
-  roles: { select: { name: true } },
+  roles: { where: { scope: "platform" }, select: { name: true } },
+  organisationMemberships: {
+    take: 1,
+    select: {
+      organisationId: true,
+      organisation: { select: { name: true, slug: true } },
+      role: { select: { name: true } },
+    },
+  },
 } as const;
 
 function textResult(payload: unknown, isError = false): CallToolResult {
@@ -40,11 +50,33 @@ function errorResult(message: string): CallToolResult {
   return textResult({ error: message }, true);
 }
 
+function assertCanReadMembers(auth: McpAuthContext): void {
+  if (auth.isSuperadmin) {
+    return;
+  }
+  if (
+    !(
+      auth.organisationId &&
+      (auth.isOrgOwner || mcpAuthHasPermission(auth, "read:member"))
+    )
+  ) {
+    throw new McpAuthError(
+      "Organisation Owner or read:member permission required",
+      403
+    );
+  }
+}
+
 export function registerAdminUserTools(
   server: McpServer,
   options: RegisterToolsOptions
 ): void {
-  if (!options.isAdmin) return;
+  const canReadMembers =
+    options.isSuperadmin ||
+    (Boolean(options.auth.organisationId) &&
+      (options.isOrgOwner || options.hasPermission("read:member")));
+
+  if (!canReadMembers) return;
 
   const { auth } = options;
 
@@ -52,16 +84,34 @@ export function registerAdminUserTools(
     "list_users",
     {
       title: "List users",
-      description:
-        "Admin only. List users with safe profile fields (no passwords or secrets).",
+      description: auth.isSuperadmin
+        ? "Superadmin only across platform (optionally filter by organisationId). Returns safe profile fields only."
+        : "List users belonging to your organisation (requires Owner or read:member). Returns safe profile fields only.",
       inputSchema: listUsersSchema.shape,
     },
     async (args, _extra) => {
       try {
-        assertMcpAdmin(auth);
-        const { limit, cursor, query } = listUsersSchema.parse(args);
-        const users = await prisma.user.findMany({
-          where: query
+        assertCanReadMembers(auth);
+        const { limit, cursor, query, organisationId } =
+          listUsersSchema.parse(args);
+
+        const targetOrgId = auth.isSuperadmin
+          ? organisationId
+          : (auth.organisationId ?? undefined);
+
+        if (!(auth.isSuperadmin || targetOrgId)) {
+          return errorResult("No organisation context for user");
+        }
+
+        const where: Prisma.UserWhereInput = {
+          ...(targetOrgId
+            ? {
+                organisationMemberships: {
+                  some: { organisationId: targetOrgId },
+                },
+              }
+            : {}),
+          ...(query
             ? {
                 OR: [
                   { email: { contains: query, mode: "insensitive" } },
@@ -69,7 +119,11 @@ export function registerAdminUserTools(
                   { name: { contains: query, mode: "insensitive" } },
                 ],
               }
-            : undefined,
+            : {}),
+        };
+
+        const users = await prisma.user.findMany({
+          where,
           select: safeUserSelect,
           orderBy: { createdAt: "desc" },
           take: limit,
@@ -89,16 +143,27 @@ export function registerAdminUserTools(
     "get_user",
     {
       title: "Get user by id",
-      description:
-        "Admin only. Fetch one user by id with safe profile fields only.",
+      description: auth.isSuperadmin
+        ? "Superadmin. Fetch one user by id with safe profile fields only."
+        : "Fetch one user belonging to your organisation with safe profile fields only.",
       inputSchema: getUserSchema.shape,
     },
     async (args, _extra) => {
       try {
-        assertMcpAdmin(auth);
+        assertCanReadMembers(auth);
         const { userId } = getUserSchema.parse(args);
-        const user = await prisma.user.findUnique({
-          where: { id: userId },
+
+        const user = await prisma.user.findFirst({
+          where: {
+            id: userId,
+            ...(auth.isSuperadmin
+              ? {}
+              : {
+                  organisationMemberships: {
+                    some: { organisationId: auth.organisationId ?? "" },
+                  },
+                }),
+          },
           select: safeUserSelect,
         });
         if (!user) return errorResult("User not found");
@@ -119,7 +184,13 @@ function serializeUser(user: {
   createdAt: Date;
   updatedAt: Date;
   roles: Array<{ name: string }>;
+  organisationMemberships: Array<{
+    organisationId: string;
+    organisation: { name: string; slug: string };
+    role: { name: string };
+  }>;
 }) {
+  const membership = user.organisationMemberships[0] ?? null;
   return {
     id: user.id,
     email: user.email,
@@ -129,6 +200,14 @@ function serializeUser(user: {
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
     roles: user.roles.map((role) => role.name),
+    organisation: membership
+      ? {
+          id: membership.organisationId,
+          name: membership.organisation.name,
+          slug: membership.organisation.slug,
+          role: membership.role.name,
+        }
+      : null,
   };
 }
 
