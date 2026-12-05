@@ -15,6 +15,11 @@ export default function Navbar({ children }: { children: React.ReactNode }) {
             Pricing
           </Button>
         </Link>
+        <Link aria-label="Contact Page" to="/contact">
+          <Button size="lg" variant="link">
+            Contact
+          </Button>
+        </Link>
       </div>
       <div className="flex grow items-center justify-end gap-4">{children}</div>
     </header>

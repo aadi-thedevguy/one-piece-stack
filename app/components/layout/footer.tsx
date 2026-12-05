@@ -26,6 +26,10 @@ const LINKS = [
     href: "/plans",
   },
   {
+    label: "Contact",
+    href: "/contact",
+  },
+  {
     label: "Profile",
     href: "/my-profile",
   },
@@ -67,12 +71,9 @@ function Footer({ children }: { children: React.ReactNode }) {
           <p className="mb-1.5 text-card-foreground uppercase tracking-[5px]">
             contact
           </p>
-          <a
-            className={buttonVariants({ variant: "link" })}
-            href="mailto:email@aditykhare.com"
-          >
-            <span className="text-xl">email@aditykhare.com</span>
-          </a>
+          <Link className={buttonVariants({ variant: "link" })} to="/contact">
+            <span className="text-xl">Contact Us</span>
+          </Link>
         </div>
 
         <div className="flex w-full flex-col gap-8 md:flex-row md:justify-between md:gap-0 lg:w-2/3 xl:w-7/12">
