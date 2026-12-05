@@ -20,6 +20,34 @@ Ultracite enforces strict type safety, accessibility standards, and consistent c
 
 ---
 
+
+---
+
+# One Piece Stack — AI Skills & Agent Guidance
+
+This repo includes project-local agent skills under [`docs/skills/`](docs/skills/). Start there for stack-specific patterns. Ultracite rules in this file still apply to all code changes.
+
+## Skills index
+
+See [`docs/skills/README.md`](docs/skills/README.md) for the full list, Epic Stack mapping, and `npx skills add …` install commands.
+
+**Core (Epic mirrors):** `ops-auth`, `ops-caching`, `ops-database`, `ops-deployment`, `ops-forms`, `ops-permissions`, `ops-react-patterns`, `ops-routing`, `ops-security`, `ops-testing`, `ops-ui-guidelines`
+
+**Services:** `ops-hono`, `ops-react-email`, `ops-shadcn`, `ops-prisma`, `ops-dodo-payments`, `ops-sentry`, `ops-aws-sdk`, `ops-inngest`
+
+## Stack assumptions for agents
+
+- **Alias:** `~/` → `./app/*` (never `#app/`)
+- **App:** React Router 7 + file routes via `react-router-auto-routes`
+- **Server:** Hono in `server/index.ts` (`react-router-hono-server`)
+- **DB:** PostgreSQL + Prisma v7 (`~/lib/db.server.ts`, `prisma/schema.prisma`)
+- **Cache:** cachified + LRU + optional Redis (`~/lib/cache.server.ts`)
+- **Email:** React Email templates + Resend/SES via Inngest (`~/lib/email.server.ts`)
+- **Payments:** Dodo Payments (`~/lib/payment.server.ts`)
+- **Jobs:** Inngest (`~/lib/inngest.server.ts`, `/api/inngest`)
+- **Lint/format:** Ultracite / Biome / Oxlint — run `pnpm dlx ultracite fix` before finishing code changes
+- **Optional upstream skills:** install into `.agents/skills/` with `npx skills add …` (documented in `docs/skills/README.md`). If upstream guidance conflicts with this file or `docs/skills/`, prefer the project-local docs.
+
 # RULES (STRICT)
 
 ## Accessibility (a11y)
