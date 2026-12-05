@@ -4,6 +4,15 @@ import bcrypt from "bcryptjs";
 import { UniqueEnforcer } from "enforce-unique";
 import { CURRENCIES, INTERVALS, PLANS, PRICING_PLANS } from "~/constants/index";
 import { prisma } from "~/lib/db.server";
+import {
+  ORG_ROLE_ADMIN,
+  ORG_ROLE_MEMBER,
+  ORG_ROLE_OWNER,
+} from "~/lib/organisation";
+import {
+  createDefaultOrganisationRoles,
+  ensureOrganisationPermissions,
+} from "~/lib/organisation.server";
 import { getOrCreateCustomer, getOrCreateProduct } from "~/lib/payment.server";
 
 const uniqueUsernameEnforcer = new UniqueEnforcer();
@@ -138,6 +147,11 @@ async function seed() {
 
   console.time("🧹 Cleaning up the database...");
   await Promise.all([
+    prisma.organisationInvite.deleteMany(),
+    prisma.organisationMember.deleteMany(),
+    prisma.organisationRole.deleteMany(),
+    prisma.organisationPermission.deleteMany(),
+    prisma.organisation.deleteMany(),
     prisma.user.deleteMany(),
     prisma.role.deleteMany(),
     prisma.permission.deleteMany(),
@@ -256,6 +270,54 @@ async function seed() {
     }
   }
   console.timeEnd("✅ Created 10 users.");
+
+  console.time("🏢 Creating demo organisation...");
+  await ensureOrganisationPermissions();
+  const demoOrganisation = await prisma.organisation.create({
+    data: {
+      name: "One Piece Demo Org",
+      slug: "one-piece-demo",
+      supportEmail: "support@example.com",
+      maxSeats: null,
+    },
+    select: { id: true, slug: true },
+  });
+  const { ownerRole, adminRole, memberRole } =
+    await createDefaultOrganisationRoles(demoOrganisation.id);
+
+  await prisma.organisationMember.create({
+    data: {
+      organisationId: demoOrganisation.id,
+      userId: adminUser.id,
+      roleId: ownerRole.id,
+    },
+  });
+
+  const demoMembers = await prisma.user.findMany({
+    where: {
+      id: { not: adminUser.id },
+      roles: { some: { name: "user" } },
+    },
+    select: { id: true },
+    take: 3,
+    orderBy: { createdAt: "asc" },
+  });
+
+  for (const [index, member] of demoMembers.entries()) {
+    const roleId =
+      index === 0 ? adminRole.id : index === 1 ? adminRole.id : memberRole.id;
+    await prisma.organisationMember.create({
+      data: {
+        organisationId: demoOrganisation.id,
+        userId: member.id,
+        roleId,
+      },
+    });
+  }
+  console.log(
+    `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with roles ${ORG_ROLE_OWNER}/${ORG_ROLE_ADMIN}/${ORG_ROLE_MEMBER}`
+  );
+  console.timeEnd("🏢 Creating demo organisation...");
 
   console.timeEnd("🌱 Database has been seeded");
 }
