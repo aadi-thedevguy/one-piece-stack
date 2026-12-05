@@ -17,6 +17,7 @@ const STORAGE_REGION = process.env.AWS_REGION;
 const s3 = new S3Client({
   region: STORAGE_REGION,
   endpoint: STORAGE_ENDPOINT,
+  forcePathStyle: process.env.AWS_S3_FORCE_PATH_STYLE === "true",
   credentials: {
     accessKeyId: STORAGE_ACCESS_KEY,
     secretAccessKey: STORAGE_SECRET_KEY,

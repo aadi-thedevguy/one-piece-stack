@@ -202,11 +202,13 @@ function Document({
         />
         <ScrollRestoration nonce={nonce} />
         <Scripts nonce={nonce} />
-        <PlausibleScript
-          domain={ENV.SERVER_URL}
-          nonce={nonce} // if you are using a nonce
-          src="https://plausible.devvault.cloud/js/script.file-downloads.outbound-links.js"
-        />
+        {ENV.PLAUSIBLE_SCRIPT_URL ? (
+          <PlausibleScript
+            domain={ENV.SERVER_URL}
+            nonce={nonce}
+            src={ENV.PLAUSIBLE_SCRIPT_URL}
+          />
+        ) : null}
       </body>
     </html>
   );
