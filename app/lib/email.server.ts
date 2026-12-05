@@ -1,4 +1,5 @@
 import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
+import nodemailer from "nodemailer";
 import type { ReactElement } from "react";
 import { render } from "react-email";
 import { z } from "zod";
@@ -87,6 +88,9 @@ export async function processEmail(email: Record<string, any>) {
 
     case "ses":
       return processEmailWithSes(email);
+
+    case "mailpit":
+      return processEmailWithMailpit(email);
 
     default:
       return processEmailWithResend(email);
@@ -207,6 +211,44 @@ function getSesClient() {
       secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
     },
   });
+}
+
+async function processEmailWithMailpit(email: Record<string, any>) {
+  const { to, from, subject, html, text } = email;
+  const host = process.env.SMTP_HOST ?? "127.0.0.1";
+  const port = Number(process.env.SMTP_PORT ?? "1025");
+
+  const transport = nodemailer.createTransport({
+    host,
+    port,
+    secure: false,
+    tls: { rejectUnauthorized: false },
+  });
+
+  try {
+    const info = await transport.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text,
+    });
+
+    return {
+      status: "success",
+      data: { id: info.messageId },
+    } as const;
+  } catch (error) {
+    return {
+      status: "error",
+      error: {
+        name: error instanceof Error ? error.name : "UnknownError",
+        message: error instanceof Error ? error.message : "Unknown Error",
+        statusCode: 500,
+        cause: error,
+      },
+    } as const;
+  }
 }
 
 async function renderReactEmail(react: ReactElement) {
