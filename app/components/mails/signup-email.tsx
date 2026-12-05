@@ -47,3 +47,9 @@ export const SignupEmail = ({ onboardingUrl, otp }: EmailTemplateProps) => (
     </E.Body>
   </E.Html>
 );
+
+export default SignupEmail;
+SignupEmail.PreviewProps = {
+  onboardingUrl: "https://example.com/onboarding",
+  otp: "123456",
+} satisfies EmailTemplateProps;
