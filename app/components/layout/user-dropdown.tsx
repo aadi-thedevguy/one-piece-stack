@@ -1,5 +1,5 @@
 import { DropdownMenuTrigger } from "@radix-ui/react-dropdown-menu";
-import { LogOutIcon, User2Icon } from "lucide-react";
+import { Building2Icon, LogOutIcon, User2Icon } from "lucide-react";
 import { type FormEvent, useRef } from "react";
 import { Form, Link, useSubmit } from "react-router";
 import {
@@ -54,6 +54,16 @@ export function UserDropdown() {
             >
               <User2Icon className="h-4 w-4" />
               <span>Profile</span>
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link
+              className="flex items-center gap-2"
+              prefetch="intent"
+              to="/onboarding/organisation"
+            >
+              <Building2Icon className="h-4 w-4" />
+              <span>Organisations</span>
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem
