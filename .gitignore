@@ -48,3 +48,9 @@ next-env.d.ts
 /tests/prisma
 .react-router/
 /tests/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

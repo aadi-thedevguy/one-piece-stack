@@ -14,7 +14,10 @@
     "fix": "ultracite fix",
     "prepare": "husky",
     "dev:inngest": "pnpm dlx inngest-cli@latest dev -u http://localhost:3000/api/inngest",
-    "email:dev": "email dev --port 5000"
+    "email:dev": "email dev --port 5000",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:ci": "playwright test --reporter=list"
   },
   "type": "module",
   "private": true,
@@ -106,6 +109,7 @@
     "@biomejs/biome": "2.4.12",
     "@epic-web/config": "^1.21.3",
     "@faker-js/faker": "^9.9.0",
+    "@playwright/test": "^1.65.2",
     "@react-email/ui": "6.0.1",
     "@react-router/dev": "^7.14.2",
     "@tailwindcss/typography": "^0.5.19",
