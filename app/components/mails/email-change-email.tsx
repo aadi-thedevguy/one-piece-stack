@@ -47,6 +47,12 @@ export function EmailChangeEmail({ verifyUrl, otp }: EmailTemplateProps) {
   );
 }
 
+export default EmailChangeEmail;
+EmailChangeEmail.PreviewProps = {
+  otp: "123456",
+  verifyUrl: "https://example.com/verify-email",
+} satisfies EmailTemplateProps;
+
 export function EmailChangeNoticeEmail({ userId }: { userId: string }) {
   return (
     <E.Html dir="ltr" lang="en">

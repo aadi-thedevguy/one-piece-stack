@@ -1,0 +1,103 @@
+{
+  "skills": {
+    "aws-sdk-js-v3-usage": {
+      "commit": "8bc635d491131d2c7cb046c6da49b56dfd38ff1a",
+      "computedHash": "e2b3f28beb2eddb37af59774d5ab696197879204ef9a3d6260081d401c3a6ba4",
+      "skillPath": "skills/core-skills/aws-sdk-js-v3-usage/SKILL.md",
+      "source": "aws/agent-toolkit-for-aws",
+      "sourceType": "github"
+    },
+    "dodo-payments": {
+      "commit": "a19dd011445beabf62ee32ce5f33d31f0d63b60d",
+      "computedHash": "5f028251f7dac9be4474339a700e300cab4a269b40ac15c39da8400425ebad87",
+      "skillPath": "dodo-payments/dodo-payments/SKILL.md",
+      "source": "dodopayments/skills",
+      "sourceType": "github"
+    },
+    "hono": {
+      "commit": "e54ce51f6effaeb574ebd2629e89e086e14a2db3",
+      "computedHash": "b9aa6ed86fce02216f2f43c4b5c651ba0055f0785a568d84fc446721fc832172",
+      "skillPath": "skills/hono/SKILL.md",
+      "source": "honojs/skills",
+      "sourceType": "github"
+    },
+    "hono-jsx": {
+      "commit": "e54ce51f6effaeb574ebd2629e89e086e14a2db3",
+      "computedHash": "1654a017075171f1c22809bd897bfe2eb698129ec67664511825448c3d897d27",
+      "skillPath": "skills/hono-jsx/SKILL.md",
+      "source": "honojs/skills",
+      "sourceType": "github"
+    },
+    "hono-void": {
+      "commit": "e54ce51f6effaeb574ebd2629e89e086e14a2db3",
+      "computedHash": "c3204abed1d0a65d245080431f683650171e685f2b81ab86522547d1691aa4ea",
+      "skillPath": "skills/hono-void/SKILL.md",
+      "source": "honojs/skills",
+      "sourceType": "github"
+    },
+    "prisma-cli": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "4a318f2d0d8b5d2ab63919a7a3a4fd862a323be979fad8dbf27c6ecfb560654f",
+      "skillPath": "prisma-cli/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "prisma-client-api": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "a4810158b4b436a69e782e6fab95a0ed5e5e0b2786c2ed00322051d29c4c2b64",
+      "skillPath": "prisma-client-api/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "prisma-database-setup": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "79848d903a92d69c3ee173fe26e565381b7b8a2ca66f82da156093e981087ce5",
+      "skillPath": "prisma-database-setup/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "prisma-orm-setup": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "16011e6e8047083625107549646be8d16598f5eb34823153ccafc6fcae163afb",
+      "skillPath": "prisma-orm-setup/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "prisma-postgres": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "bc15ea262db09a5372b2308d08d553d1437398b8eaf282d6c811db9b22524d85",
+      "skillPath": "prisma-postgres/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "prisma-postgres-setup": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "a07fea3e878bef91aface53f774ea551420a98c4479194502bc5f6e61efa40c2",
+      "skillPath": "prisma-postgres-setup/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "prisma-upgrade-v7": {
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "computedHash": "f6e8519788f89e6ee404091eba28236af67551e450f100c9595b208d840770d9",
+      "skillPath": "prisma-upgrade-v7/SKILL.md",
+      "source": "prisma/skills",
+      "sourceType": "github"
+    },
+    "react-email": {
+      "commit": "1952515961956dcb5f9fa5ea7d644459f65e87b9",
+      "computedHash": "a8c0238afbc32c6c279b5594cea69e11e53f591dec16bb60d8c77e26fb4bc672",
+      "skillPath": "skills/react-email/SKILL.md",
+      "source": "resend/react-email",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "f171c8ffcd10316e1133fc176d5c67cbe862c03c",
+      "computedHash": "4dee4ec2edcaf15a52f1a9288e35695376dfebc601a942277a96fa4eb40f1ef9",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

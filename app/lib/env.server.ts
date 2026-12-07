@@ -15,6 +15,13 @@ const schema = z
 
     EMAIL_PROVIDER: z.enum(["resend", "ses"] as const).default("resend"),
     EMAIL_FROM: z.string(),
+    // Optional support inbox for /contact. Falls back to first admin, then EMAIL_FROM.
+    // Empty string from .env must not fail startup.
+    SUPPORT_EMAIL: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z.string().email().optional()
+    ),
     RESEND_API_KEY: z.string().optional(),
 
     GOOGLE_CLIENT_ID: z.string().default("GOOGLE_CLIENT_ID"),

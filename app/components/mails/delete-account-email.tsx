@@ -49,3 +49,7 @@ export const DeleteAccountEmail = ({ username, href }: Props) => (
 );
 
 export default DeleteAccountEmail;
+DeleteAccountEmail.PreviewProps = {
+  href: "https://example.com/delete-account",
+  username: "Luffy",
+} satisfies Props;

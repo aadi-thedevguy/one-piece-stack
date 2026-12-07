@@ -39,10 +39,12 @@ const sesSuccessSchema = z.object({
 
 export async function sendEmail({
   react,
+  replyTo,
   ...options
 }: {
   to: string;
   subject: string;
+  replyTo?: string;
 } & (
   | { html: string; text: string; react?: never }
   | { react: ReactElement; html?: never; text?: never }
@@ -51,6 +53,7 @@ export async function sendEmail({
 
   const email = {
     from,
+    ...(replyTo ? { replyTo } : {}),
     ...options,
     ...(react ? await renderReactEmail(react) : null),
   };
@@ -91,9 +94,15 @@ export async function processEmail(email: Record<string, any>) {
 }
 
 async function processEmailWithResend(email: Record<string, any>) {
+  const { replyTo, ...rest } = email;
+  const payload = {
+    ...rest,
+    ...(replyTo ? { reply_to: replyTo } : {}),
+  };
+
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    body: JSON.stringify(email),
+    body: JSON.stringify(payload),
     headers: {
       Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
       "Content-Type": "application/json",
@@ -131,13 +140,14 @@ async function processEmailWithResend(email: Record<string, any>) {
 }
 
 async function processEmailWithSes(email: Record<string, any>) {
-  const { to, from, subject, html, text } = email;
+  const { to, from, subject, html, text, replyTo } = email;
 
   const command = new SendEmailCommand({
     Source: from,
     Destination: {
       ToAddresses: [to],
     },
+    ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
     Message: {
       Subject: {
         Data: subject,

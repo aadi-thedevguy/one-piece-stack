@@ -14,7 +14,7 @@
     "fix": "ultracite fix",
     "prepare": "husky",
     "dev:inngest": "pnpm dlx inngest-cli@latest dev -u http://localhost:3000/api/inngest",
-    "email:dev": "email dev --port 5000"
+    "email:dev": "email dev --dir ./app/components/mails --port 5000"
   },
   "type": "module",
   "private": true,
