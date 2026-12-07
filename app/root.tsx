@@ -184,7 +184,12 @@ function Document({
   env?: Record<string, string | undefined>;
   allowIndexing?: boolean;
 }) {
-  const allowIndexing = ENV.ALLOW_INDEXING !== "false";
+  // Gate on the same `env` object serialized to window.ENV so SSR/client match
+  // when the root loader fails and Layout passes an empty env.
+  const allowIndexing = env.ALLOW_INDEXING !== "false";
+  const plausibleScriptUrl = env.PLAUSIBLE_SCRIPT_URL;
+  const serverUrl = env.SERVER_URL ?? "";
+
   return (
     <html className={`${theme}`} lang={lang}>
       <head>
@@ -207,11 +212,13 @@ function Document({
         />
         <ScrollRestoration nonce={nonce} />
         <Scripts nonce={nonce} />
-        <PlausibleScript
-          domain={ENV.SERVER_URL}
-          nonce={nonce} // if you are using a nonce
-          src="https://plausible.devvault.cloud/js/script.file-downloads.outbound-links.js"
-        />
+        {plausibleScriptUrl ? (
+          <PlausibleScript
+            domain={serverUrl}
+            nonce={nonce}
+            src={plausibleScriptUrl}
+          />
+        ) : null}
       </body>
     </html>
   );

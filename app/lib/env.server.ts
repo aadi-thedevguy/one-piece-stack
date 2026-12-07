@@ -11,9 +11,12 @@ const schema = z
     SESSION_SECRET: z.string(),
     HONEYPOT_SECRET: z.string(),
     REDIS_URL: z.string().optional(),
-    SENTRY_DSN: z.string(),
+    // Empty/unset in development skips Sentry (see entry.*.tsx / instrument.server.ts)
+    SENTRY_DSN: z.string().optional(),
 
-    EMAIL_PROVIDER: z.enum(["resend", "ses"] as const).default("resend"),
+    EMAIL_PROVIDER: z
+      .enum(["resend", "ses", "mailtrap"] as const)
+      .default("resend"),
     EMAIL_FROM: z.string(),
     // Optional support inbox for /contact. Falls back to first admin, then EMAIL_FROM.
     // Empty string from .env must not fail startup.
@@ -23,6 +26,9 @@ const schema = z
       z.string().email().optional()
     ),
     RESEND_API_KEY: z.string().optional(),
+    // Used when EMAIL_PROVIDER=mailtrap (defaults: 127.0.0.1:3535 — Mailtrap Local)
+    SMTP_HOST: z.string().optional(),
+    SMTP_PORT: z.string().optional(),
 
     GOOGLE_CLIENT_ID: z.string().default("GOOGLE_CLIENT_ID"),
     GOOGLE_CLIENT_SECRET: z.string().default("GOOGLE_CLIENT_SECRET"),
@@ -30,12 +36,17 @@ const schema = z
     DODO_PAYMENTS_WEBHOOK_SECRET: z.string(),
     ALLOW_INDEXING: z.enum(["true", "false"]).optional(),
 
+    // Analytics — leave empty in development to skip the Plausible script
+    PLAUSIBLE_SCRIPT_URL: z.string().optional(),
+
     // Object Storage Configuration
     AWS_ACCESS_KEY_ID: z.string(),
     AWS_SECRET_ACCESS_KEY: z.string(),
     AWS_REGION: z.string(),
     AWS_ENDPOINT_URL_S3: z.string().url(),
     BUCKET_NAME: z.string(),
+    // Set true for Garage / other path-style S3 endpoints in local offline mode
+    AWS_S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).optional(),
   })
   .superRefine((env, ctx) => {
     if (env.EMAIL_PROVIDER === "resend" && !env.RESEND_API_KEY) {
@@ -82,6 +93,7 @@ export function getEnv() {
     SENTRY_DSN: process.env.SENTRY_DSN,
     ALLOW_INDEXING: process.env.ALLOW_INDEXING,
     SERVER_URL: process.env.SERVER_URL,
+    PLAUSIBLE_SCRIPT_URL: process.env.PLAUSIBLE_SCRIPT_URL,
   };
 }
 
