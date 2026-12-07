@@ -86,8 +86,8 @@ export async function processEmail(email: Record<string, any>) {
     case "ses":
       return processEmailWithSes(email);
 
-    case "mailpit":
-      return processEmailWithMailpit(email);
+    case "mailtrap":
+      return processEmailWithMailtrap(email);
 
     default:
       return processEmailWithResend(email);
@@ -203,10 +203,11 @@ function getSesClient() {
   });
 }
 
-async function processEmailWithMailpit(email: Record<string, any>) {
-  const { to, from, subject, html, text } = email;
+/** Local SMTP via Mailtrap Local (see docker-compose `mailtrap-local`). */
+async function processEmailWithMailtrap(email: Record<string, any>) {
+  const { to, from, subject, html, text, replyTo } = email;
   const host = process.env.SMTP_HOST ?? "127.0.0.1";
-  const port = Number(process.env.SMTP_PORT ?? "1025");
+  const port = Number(process.env.SMTP_PORT ?? "3535");
 
   const transport = nodemailer.createTransport({
     host,
@@ -222,6 +223,7 @@ async function processEmailWithMailpit(email: Record<string, any>) {
       subject,
       html,
       text,
+      ...(replyTo ? { replyTo } : {}),
     });
 
     return {

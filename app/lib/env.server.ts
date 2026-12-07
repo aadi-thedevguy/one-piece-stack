@@ -15,11 +15,11 @@ const schema = z
     SENTRY_DSN: z.string().optional(),
 
     EMAIL_PROVIDER: z
-      .enum(["resend", "ses", "mailpit"] as const)
+      .enum(["resend", "ses", "mailtrap"] as const)
       .default("resend"),
     EMAIL_FROM: z.string(),
     RESEND_API_KEY: z.string().optional(),
-    // Used when EMAIL_PROVIDER=mailpit (defaults: 127.0.0.1:1025)
+    // Used when EMAIL_PROVIDER=mailtrap (defaults: 127.0.0.1:3535 — Mailtrap Local)
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.string().optional(),
 

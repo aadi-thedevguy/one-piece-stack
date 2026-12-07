@@ -73,24 +73,22 @@ services:
             - garage-meta:/var/lib/garage/meta
             - garage-data:/var/lib/garage/data
 
-    # Local SMTP catcher + web UI (Mailpit). Inbox: http://localhost:8025
-    mailpit:
-        image: axllent/mailpit:latest
-        container_name: mailpit
+    # Local SMTP catcher + web UI (Mailtrap Local).
+    # Ref: https://github.com/tsokolovs/epic-stack-with-mailtrap-local
+    # Inbox / HTML check: http://127.0.0.1:3550
+    mailtrap-local:
+        image: mailtrap/mailtrap-local:latest
+        container_name: mailtrap-local
         restart: unless-stopped
         ports:
-            - "1025:1025" # SMTP
-            - "8025:8025" # Web UI
-        environment:
-            MP_MAX_MESSAGES: 5000
-            MP_SMTP_AUTH_ACCEPT_ANY: 1
-            MP_SMTP_AUTH_ALLOW_INSECURE: 1
+            - "3535:3535" # SMTP
+            - "3550:3550" # Web UI + JSON API
         volumes:
-            - mailpit-data:/data
+            - mailtrap-local:/var/lib/mailtrap-local
 
 volumes:
     redis-data:
     pg-data:
     garage-meta:
     garage-data:
-    mailpit-data:
+    mailtrap-local:

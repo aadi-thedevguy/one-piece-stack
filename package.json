@@ -13,7 +13,7 @@
     "db:seed": "tsx ./prisma/seed.ts",
     "fix": "ultracite fix",
     "prepare": "husky",
-    "dev:offline": "docker compose up -d postgres redis garage mailpit",
+    "dev:offline": "docker compose up -d postgres redis garage mailtrap-local",
     "dev:inngest": "pnpm dlx inngest-cli@latest dev -u http://localhost:3000/api/inngest",
     "email:dev": "email dev --port 5000"
   },
