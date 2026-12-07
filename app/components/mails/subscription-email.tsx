@@ -96,5 +96,12 @@ export const SubscriptionEmail = ({
   );
 };
 
+export default SubscriptionEmail;
+SubscriptionEmail.PreviewProps = {
+  action: "created",
+  planName: "Premium",
+  userFirstName: "Luffy",
+} satisfies SubscriptionEmailProps;
+
 export const SubscriptionEmailHtml = async (props: SubscriptionEmailProps) =>
   await E.render(<SubscriptionEmail {...props} />);

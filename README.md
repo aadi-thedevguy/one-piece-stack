@@ -54,7 +54,7 @@ Because the storage implementation uses the S3 API, Cloudflare R2 can be replace
 
 ### Email — Resend
 
-We use Resend to send all kinds of emails by default. You can choose your email provider using the `EMAIL_PROVIDER` environment variable:
+We use Resend to send all kinds of emails by default. You can choose your email provider using the `EMAIL_PROVIDER` environment variable (`resend`, `ses`, or `mailtrap` for local SMTP via Mailtrap Local — see [docs/local-services.md](docs/local-services.md)):
 
 Before sending emails with resend, you'll need to add and verify your sending domain with Resend by configuring the required DNS records.
 
@@ -211,11 +211,13 @@ pnpm dlx one-piece-app
 
 Replace .env.example with .env and fill in the values.
 
-Start Local Database:
+Start local infra (Postgres, Redis, Garage S3, Mailtrap Local email):
 
 ```sh
-docker-compose up -d
+pnpm dev:offline
 ```
+
+See [docs/local-services.md](docs/local-services.md) for offline mode (Garage bucket/keys, Mailtrap Local, skipping Plausible/Sentry, Inngest CLI).
 
 Generate Prisma Client Types and Seed the Database:
 

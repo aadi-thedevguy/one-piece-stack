@@ -9,11 +9,13 @@ import {
   DropdownMenuPortal,
 } from "~/components/ui/dropdown-menu";
 import { adminPlaceholderAvatar } from "~/constants/keys";
+import { useTranslation } from "~/lib/i18n";
 import { getUserImgSrc, useUser } from "~/lib/utils";
 import { Button } from "../ui/button";
 
 export function UserDropdown() {
   const user = useUser();
+  const { t } = useTranslation();
   const submit = useSubmit();
   const formRef = useRef<HTMLFormElement>(null);
   const isAdmin = user.roles.some((role) => role.name === "admin");
@@ -53,7 +55,7 @@ export function UserDropdown() {
               to="my-profile"
             >
               <User2Icon className="h-4 w-4" />
-              <span>Profile</span>
+              <span>{t("common.profile")}</span>
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -71,7 +73,7 @@ export function UserDropdown() {
                 variant="link"
               >
                 <LogOutIcon className="h-4 w-4" />
-                <span>Logout</span>
+                <span>{t("common.logout")}</span>
               </Button>
             </Form>
           </DropdownMenuItem>

@@ -1,3 +1,10 @@
+/**
+ * Currency helpers based on Accept-Language.
+ *
+ * UI localization lives under `~/locales` (scoped shared/marketing/saas
+ * dictionaries) with cookie persistence in `~/lib/locale.server` and hooks in
+ * `~/lib/i18n`.
+ */
 import { getClientLocales } from "remix-utils/locales/server";
 import { CURRENCIES } from "~/constants/index";
 

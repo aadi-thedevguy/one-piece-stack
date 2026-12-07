@@ -1,26 +1,32 @@
-import { parse } from "marked";
 import { data, useLoaderData } from "react-router";
-import { TERMS_OF_SERVICE } from "~/constants/index";
+import { ArticlePage } from "~/components/content/article-page";
+import { requireArticle } from "~/lib/content/articles";
+import { getDomainUrl } from "~/lib/utils";
+import type { Route } from "./+types/tos";
 
-export const loader = async () => {
-  const content = parse(TERMS_OF_SERVICE);
+export const loader = ({ request }: Route.LoaderArgs) => {
+  const article = requireArticle("tos");
   return data({
-    content,
+    title: article.title,
+    description: article.description,
+    html: article.html,
+    markdown: article.markdown,
+    pageUrl: `${getDomainUrl(request)}/tos`,
   });
 };
-export default function TOS() {
-  const { content } = useLoaderData<typeof loader>();
+
+export default function TermsOfService() {
+  const { title, description, html, markdown, pageUrl } =
+    useLoaderData<typeof loader>();
 
   return (
-    <main className="flex-1 grow">
-      <h1 className="my-6 text-center font-bold text-4xl text-primary tracking-tight sm:text-6xl">
-        Terms of Service
-      </h1>
-      <section
-        className="prose prose-sky lg:prose-lg mx-auto my-4 max-w-[75ch]"
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: Intentional CMS HTML injection
-        dangerouslySetInnerHTML={{ __html: content }}
-      />
-    </main>
+    <ArticlePage
+      description={description}
+      html={html}
+      markdown={markdown}
+      pageUrl={pageUrl}
+      showBackLink={false}
+      title={title}
+    />
   );
 }

@@ -1,4 +1,3 @@
-
 services:
     server:
       build:
@@ -53,6 +52,43 @@ services:
         volumes:
             - redis-data:/data
 
+    # S3-compatible object storage (Garage v2.x includes admin UI on :3903)
+    # Quick start: https://garagehq.deuxfleurs.fr/documentation/quick-start/
+    garage:
+        image: dxflrs/garage:v2.6.0
+        container_name: garage
+        restart: unless-stopped
+        command: ["/garage", "server", "--single-node", "--default-bucket"]
+        ports:
+            - "3900:3900" # S3 API
+            - "3902:3902" # S3 website
+            - "3903:3903" # Admin API + web UI
+        environment:
+            # Stable local-only credentials (GK + 32 hex / 64 hex) — mirrored in .env.example
+            GARAGE_DEFAULT_ACCESS_KEY: GK0123456789abcdef0123456789abcdef
+            GARAGE_DEFAULT_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+            GARAGE_DEFAULT_BUCKET: one-piece
+        volumes:
+            - ./docker/garage/garage.toml:/etc/garage.toml:ro
+            - garage-meta:/var/lib/garage/meta
+            - garage-data:/var/lib/garage/data
+
+    # Local SMTP catcher + web UI (Mailtrap Local).
+    # Ref: https://github.com/tsokolovs/epic-stack-with-mailtrap-local
+    # Inbox / HTML check: http://127.0.0.1:3550
+    mailtrap-local:
+        image: mailtrap/mailtrap-local:latest
+        container_name: mailtrap-local
+        restart: unless-stopped
+        ports:
+            - "3535:3535" # SMTP
+            - "3550:3550" # Web UI + JSON API
+        volumes:
+            - mailtrap-local:/var/lib/mailtrap-local
+
 volumes:
     redis-data:
     pg-data:
+    garage-meta:
+    garage-data:
+    mailtrap-local:

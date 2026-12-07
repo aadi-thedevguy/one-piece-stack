@@ -35,6 +35,7 @@ export const rateLimitMiddleware = createMiddleware(async (c, next) => {
   const path = c.req.url;
   const method = c.req.method;
 
+  // Public contact POSTs use strongestRateLimit (same tier as auth) to curb spam.
   const strongPaths = [
     "/login",
     "/signup",
@@ -46,6 +47,8 @@ export const rateLimitMiddleware = createMiddleware(async (c, next) => {
     "/resources/login",
     "/resources/verify",
     "/api/mcp",
+    "/contact",
+    "/support",
   ];
 
   // Vérification des méthodes et des chemins
