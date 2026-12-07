@@ -17,7 +17,6 @@ const FOOTER_SOCIALS = [
   },
 ];
 
-
 function Footer({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
 
