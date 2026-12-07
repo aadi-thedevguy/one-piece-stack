@@ -3,6 +3,7 @@ import {
   ClipboardIcon,
   ExternalLinkIcon,
   FileDownIcon,
+  FileTextIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -126,6 +127,16 @@ export function CopyPageMenu({
             subtitle="Copy page as Markdown for LLMs"
             title="Copy page"
           />
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild className="cursor-pointer items-start py-2.5">
+          <a href="/llms.txt" rel="noopener noreferrer" target="_blank">
+            <MenuRow
+              external
+              icon={<FileTextIcon />}
+              subtitle="Index of docs as Markdown for LLMs"
+              title="llms.txt"
+            />
+          </a>
         </DropdownMenuItem>
         <DropdownMenuItem asChild className="cursor-pointer items-start py-2.5">
           <a href="/llms-full.txt" rel="noopener noreferrer" target="_blank">

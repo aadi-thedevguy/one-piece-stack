@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { CopyPageMenu } from "~/components/content/copy-page-menu";
 import { Button } from "~/components/ui/button";
+import { formatArticleMarkdownForLlms } from "~/lib/content/articles";
 
 interface ArticlePageProps {
   description?: string;
@@ -19,6 +20,12 @@ export function ArticlePage({
   description,
   showBackLink = true,
 }: ArticlePageProps) {
+  const markdownForLlms = formatArticleMarkdownForLlms({
+    title,
+    description,
+    markdown,
+  });
+
   return (
     <main className="flex-1 grow px-4 pb-16">
       <div className="mx-auto max-w-[72ch] pt-8 sm:pt-10">
@@ -34,7 +41,7 @@ export function ArticlePage({
           ) : (
             <span className="text-muted-foreground text-sm">Legal</span>
           )}
-          <CopyPageMenu markdown={markdown} pageUrl={pageUrl} />
+          <CopyPageMenu markdown={markdownForLlms} pageUrl={pageUrl} />
         </div>
 
         <header className="mb-10 space-y-3">

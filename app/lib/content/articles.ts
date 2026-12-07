@@ -138,6 +138,23 @@ export const getLlmsTxt = (siteUrl?: string): string => {
   return `${lines.join("\n")}\n`;
 };
 
+/**
+ * Markdown shape for a single article when copying for LLMs.
+ * Matches the per-article section used by `getLlmsFullText` (title heading + body).
+ */
+export const formatArticleMarkdownForLlms = (
+  article: Pick<Article, "description" | "markdown" | "title">
+): string =>
+  [
+    `# ${article.title}`,
+    article.description ? `Description: ${article.description}` : undefined,
+    "",
+    article.markdown.trim(),
+    "",
+  ]
+    .filter((line): line is string => line !== undefined)
+    .join("\n");
+
 /** Concatenated markdown corpus for LLM tooling (`/llms-full.txt`). */
 export const getLlmsFullText = (siteUrl?: string): string => {
   const articles = getAllArticles();
