@@ -27,31 +27,8 @@ model User {
   sessions    Session[]
   connections Connection[]
   passkey     Passkey[]
-  apiTokens   ApiToken[]
   customerId   String?       @unique
   subscription Subscription?
-}
-
-/// Bearer API tokens for MCP / programmatic access. Store only hashed secrets.
-model ApiToken {
-  id          String    @id @default(cuid())
-  name        String
-  /// SHA-256 hex digest of the raw token — never store plaintext
-  tokenHash   String    @unique
-  /// Leading characters of the raw token for UI/lookup (not secret alone)
-  tokenPrefix String
-  expiresAt   DateTime?
-  revokedAt   DateTime?
-  lastUsedAt  DateTime?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  userId String
-
-  @@index([userId])
-  @@index([tokenHash])
 }
 
 model Note {
