@@ -1,0 +1,274 @@
+import { invariantResponse } from "@epic-web/invariant";
+import type { SEOHandle } from "@nasa-gcn/remix-seo";
+import { Form, Link } from "react-router";
+import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
+import { Button } from "~/components/ui/button";
+import { requireUserId } from "~/lib/auth/auth.server";
+import { prisma } from "~/lib/db.server";
+import { formatOrgRoleLabel } from "~/lib/organisation";
+import { redirectWithToast } from "~/lib/toast.server";
+import { requireUserMiddleware } from "~/middleware.server";
+import type { Route } from "./+types/$token";
+
+export const handle: SEOHandle = {
+  getSitemapEntries: () => null,
+};
+
+export const middleware = [requireUserMiddleware];
+
+export async function loader({ request, params }: Route.LoaderArgs) {
+  const userId = await requireUserId(request);
+  const token = params.token;
+  invariantResponse(token, "Invite token required", { status: 400 });
+
+  const invite = await prisma.organisationInvite.findUnique({
+    where: { token },
+    select: {
+      id: true,
+      email: true,
+      status: true,
+      expiresAt: true,
+      organisation: { select: { id: true, name: true, slug: true } },
+      role: { select: { id: true, name: true } },
+    },
+  });
+  invariantResponse(invite, "Invite not found", { status: 404 });
+
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { email: true, name: true, username: true },
+  });
+
+  const isExpired = invite.expiresAt.getTime() < Date.now();
+  if (isExpired && invite.status === "pending") {
+    await prisma.organisationInvite.update({
+      where: { id: invite.id },
+      data: { status: "expired" },
+    });
+    invite.status = "expired";
+  }
+
+  const isPending = invite.status === "pending";
+  const emailMatches = user.email.toLowerCase() === invite.email.toLowerCase();
+
+  const existingMembership = await prisma.organisationMember.findUnique({
+    where: {
+      userId_organisationId: {
+        userId,
+        organisationId: invite.organisation.id,
+      },
+    },
+    select: { id: true },
+  });
+
+  return {
+    invite,
+    userEmail: user.email,
+    isExpired,
+    isPending,
+    emailMatches,
+    alreadyMember: Boolean(existingMembership),
+  };
+}
+
+export async function action({ request, params }: Route.ActionArgs) {
+  const userId = await requireUserId(request);
+  const token = params.token;
+  invariantResponse(token, "Invite token required", { status: 400 });
+
+  const invite = await prisma.organisationInvite.findUnique({
+    where: { token },
+    select: {
+      id: true,
+      email: true,
+      status: true,
+      expiresAt: true,
+      roleId: true,
+      organisation: { select: { id: true, slug: true, name: true } },
+    },
+  });
+  invariantResponse(invite, "Invite not found", { status: 404 });
+
+  if (invite.status !== "pending") {
+    return redirectWithToast(`/invites/${token}`, {
+      type: "error",
+      title: "Invite unavailable",
+      description: "This invite is no longer pending.",
+    });
+  }
+
+  if (invite.expiresAt.getTime() < Date.now()) {
+    await prisma.organisationInvite.update({
+      where: { id: invite.id },
+      data: { status: "expired" },
+    });
+    return redirectWithToast(`/invites/${token}`, {
+      type: "error",
+      title: "Invite expired",
+      description: "Ask an organisation admin to send a new invite.",
+    });
+  }
+
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { email: true, organisationId: true },
+  });
+
+  if (user.email.toLowerCase() !== invite.email.toLowerCase()) {
+    return redirectWithToast(`/invites/${token}`, {
+      type: "error",
+      title: "Email mismatch",
+      description: `Sign in as ${invite.email} to accept this invite.`,
+    });
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const accepted = await tx.organisationInvite.updateMany({
+        where: {
+          id: invite.id,
+          status: "pending",
+          expiresAt: { gt: new Date() },
+        },
+        data: { status: "accepted" },
+      });
+
+      if (accepted.count !== 1) {
+        throw new Error("INVITE_NOT_PENDING");
+      }
+
+      // Never overwrite an existing member's role (including owner) on accept.
+      await tx.organisationMember.upsert({
+        where: {
+          userId_organisationId: {
+            userId,
+            organisationId: invite.organisation.id,
+          },
+        },
+        create: {
+          userId,
+          organisationId: invite.organisation.id,
+          roleId: invite.roleId,
+        },
+        update: {},
+      });
+
+      if (!user.organisationId) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { organisationId: invite.organisation.id },
+        });
+      }
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INVITE_NOT_PENDING") {
+      return redirectWithToast(`/invites/${token}`, {
+        type: "error",
+        title: "Invite unavailable",
+        description: "This invite was already used or revoked.",
+      });
+    }
+    throw error;
+  }
+
+  return redirectWithToast(
+    `/organisation/${invite.organisation.slug}/dashboard`,
+    {
+      type: "success",
+      title: "Invite accepted",
+      description: `Welcome to ${invite.organisation.name}.`,
+    }
+  );
+}
+
+export const meta: Route.MetaFunction = ({ data }) => [
+  {
+    title: data?.invite
+      ? `Join ${data.invite.organisation.name} | One Piece App`
+      : "Organisation Invite | One Piece App",
+  },
+];
+
+export default function AcceptOrganisationInviteRoute({
+  loaderData,
+}: Route.ComponentProps) {
+  const {
+    invite,
+    userEmail,
+    isExpired,
+    isPending,
+    emailMatches,
+    alreadyMember,
+  } = loaderData;
+
+  const canAccept = isPending && !isExpired && emailMatches && !alreadyMember;
+
+  return (
+    <div className="container mx-auto max-w-xl py-16">
+      <div className="space-y-4 rounded-lg border bg-muted/30 p-8">
+        <h1 className="font-bold text-3xl tracking-tight">
+          Organisation invite
+        </h1>
+        <p className="text-muted-foreground">
+          You were invited to join <strong>{invite.organisation.name}</strong>{" "}
+          as {formatOrgRoleLabel(invite.role.name)}.
+        </p>
+        <div className="flex items-center gap-2">
+          <OrganisationRoleBadge roleName={invite.role.name} />
+        </div>
+        <dl className="space-y-2 text-sm">
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">Invite email</dt>
+            <dd>{invite.email}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">Signed in as</dt>
+            <dd>{userEmail}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">Status</dt>
+            <dd className="capitalize">{invite.status}</dd>
+          </div>
+        </dl>
+
+        {alreadyMember ? (
+          <Button asChild>
+            <Link to={`/organisation/${invite.organisation.slug}/dashboard`}>
+              Open organisation
+            </Link>
+          </Button>
+        ) : null}
+
+        {canAccept ? (
+          <Form method="POST">
+            <Button className="w-full" type="submit">
+              Accept invite
+            </Button>
+          </Form>
+        ) : null}
+
+        {!emailMatches && isPending ? (
+          <p className="text-destructive text-sm">
+            Sign in with {invite.email} to accept this invite.
+          </p>
+        ) : null}
+
+        {isExpired ? (
+          <p className="text-destructive text-sm">
+            This invite has expired. Ask an admin for a new one.
+          </p>
+        ) : null}
+
+        {isPending || alreadyMember ? null : (
+          <p className="text-muted-foreground text-sm">
+            This invite is no longer available.
+          </p>
+        )}
+
+        <Button asChild variant="ghost">
+          <Link to="/onboarding/organisation">Back to organisations</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
