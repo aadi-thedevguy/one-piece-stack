@@ -29,6 +29,7 @@ model User {
   passkey     Passkey[]
   customerId   String?       @unique
   subscription Subscription?
+  events       Event[]
 }
 
 model Note {
@@ -231,4 +232,29 @@ model Subscription {
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan                Plan    @relation(fields: [planId], references: [id], onDelete: Cascade)
   price               Price   @relation(fields: [priceId], references: [id], onDelete: Cascade)
+}
+
+// Platform product analytics events (optional organisationId for future org RBAC).
+model Event {
+  id             String   @id @default(cuid())
+  type           String
+  userId         String?
+  organisationId String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([organisationId])
+}
+
+// Singleton-style app configuration (id defaults to "app").
+model AppSettings {
+  id                   String   @id @default("app")
+  eventTrackingEnabled Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 }

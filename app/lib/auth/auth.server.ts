@@ -4,6 +4,7 @@ import type { Connection, Password, User } from "prisma/generated/client";
 import { data, redirect } from "react-router";
 import { safeRedirect } from "remix-utils/safe-redirect";
 import { sessionKey } from "~/constants/keys";
+import { trackEvent } from "~/lib/analytics.server";
 import {
   combineHeaders,
   type PermissionString,
@@ -131,6 +132,9 @@ export async function login({
       userId: user.id,
     },
   });
+
+  await trackEvent({ type: "user.login", userId: user.id });
+
   return session;
 }
 
@@ -184,8 +188,10 @@ export async function signup({
         },
       },
     },
-    select: { id: true, expirationDate: true },
+    select: { id: true, expirationDate: true, userId: true },
   });
+
+  await trackEvent({ type: "user.signup", userId: session.userId });
 
   return session;
 }
@@ -241,7 +247,13 @@ export async function signupWithConnection({
       expirationDate: getSessionExpirationDate(),
       userId: user.id,
     },
-    select: { id: true, expirationDate: true },
+    select: { id: true, expirationDate: true, userId: true },
+  });
+
+  await trackEvent({
+    type: "user.signup",
+    userId: user.id,
+    metadata: { provider: providerName },
   });
 
   return session;

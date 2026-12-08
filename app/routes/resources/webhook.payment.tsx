@@ -2,6 +2,7 @@ import type { Payment as BasePayment } from "dodopayments/resources/payments";
 import { type ActionFunctionArgs, data } from "react-router";
 import { Webhook } from "standardwebhooks";
 import { SubscriptionEmail } from "~/components/mails/subscription-email";
+import { trackEvent } from "~/lib/analytics.server";
 import { prisma } from "~/lib/db.server";
 import { sendEmail } from "~/lib/email.server";
 import { dodoClient } from "~/lib/payment.server";
@@ -133,6 +134,18 @@ export async function action({ request }: ActionFunctionArgs) {
           });
         }
 
+        // Record analytics only after side effects that can fail (avoids
+        // duplicate events when the provider retries a 500 response).
+        await trackEvent({
+          type: `subscription.webhook.${event.type.split(".").at(-1)}`,
+          userId: user.id,
+          metadata: {
+            subscriptionId: dodoSubscription.subscription_id,
+            status: dodoSubscription.status,
+            plan: price.plan.name,
+          },
+        });
+
         return data({ message: "Success" });
       }
 
@@ -173,6 +186,13 @@ export async function action({ request }: ActionFunctionArgs) {
                 userFirstName={dbSubscription.user.name ?? "there"}
               />
             ),
+          });
+
+          // After email succeeds so provider retries do not duplicate events.
+          await trackEvent({
+            type: "subscription.webhook.cancelled",
+            userId: dbSubscription.userId,
+            metadata: { subscriptionId },
           });
         }
 

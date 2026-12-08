@@ -150,6 +150,8 @@ async function seed() {
     prisma.plan.deleteMany(),
     prisma.price.deleteMany(),
     prisma.subscription.deleteMany(),
+    prisma.event.deleteMany(),
+    prisma.appSettings.deleteMany(),
   ]);
   console.timeEnd("🧹 Cleaned up the database...");
 
@@ -189,9 +191,28 @@ async function seed() {
       },
     },
   });
+  await prisma.role.create({
+    data: {
+      name: "superadmin",
+      description:
+        "Platform analytics access. Admins listed in SUPERADMIN_EMAILS are also allowed.",
+      permissions: {
+        connect: await prisma.permission.findMany({
+          select: { id: true },
+          where: { access: "any" },
+        }),
+      },
+    },
+  });
   console.timeEnd("👑 Created roles...");
 
-  console.time("🐨 Creating admin user...");
+  console.time("⚙️ Creating app settings...");
+  await prisma.appSettings.create({
+    data: { id: "app", eventTrackingEnabled: true },
+  });
+  console.timeEnd("⚙️ Created app settings");
+
+  console.time("🐨 Creating admin + superadmin user...");
   let adminUser = await prisma.user.create({
     select: { id: true, email: true, name: true },
     data: {
@@ -200,10 +221,12 @@ async function seed() {
       name: "Aditya",
       active: true,
       password: { create: createPassword("password") },
-      roles: { connect: [{ name: "admin" }, { name: "user" }] },
+      roles: {
+        connect: [{ name: "admin" }, { name: "superadmin" }, { name: "user" }],
+      },
     },
   });
-  console.timeEnd("🐨 Created admin user");
+  console.timeEnd("🐨 Created admin + superadmin user");
 
   const { starterPriceId, starterPlanDbId, starterPriceDbId } =
     await createPlansAndPrices();
