@@ -30,6 +30,15 @@ model User {
   customerId   String?       @unique
   subscription Subscription?
   events       Event[]
+
+  /// Primary organisation workspace for the user (always set after signup/seed).
+  organisationId String?
+  organisation   Organisation? @relation("UserPrimaryOrganisation", fields: [organisationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  organisationMemberships OrganisationMember[]
+  organisationInvitesSent OrganisationInvite[]
+
+  @@index([organisationId])
 }
 
 model Note {
@@ -85,7 +94,7 @@ model Session {
 model Permission {
   id          String @id @default(cuid())
   action      String // e.g. create, read, update, delete
-  entity      String // e.g. note, user, etc.
+  entity      String // e.g. note, user, organisation, member, invite, role
   access      String // e.g. own or any
   description String @default("")
 
@@ -107,6 +116,10 @@ model Role {
 
   users       User[]
   permissions Permission[]
+
+  /// Organisation memberships / invites that use this shared role (owner, org-admin, member).
+  organisationMembers OrganisationMember[]
+  organisationInvites OrganisationInvite[]
 }
 
 model Verification {
@@ -171,6 +184,69 @@ model Passkey {
   @@index(userId)
 }
 
+
+// ...
+// Organisation Models — RBAC reuses shared Role + Permission (no org-role tables).
+// Subscriptions stay on User; org access is gated via the billing owner's plan when needed.
+// ...
+
+model Organisation {
+  id           String  @id @default(cuid())
+  name         String
+  slug         String  @unique
+  supportEmail String?
+  /// Optional seat cap for future org billing. null = unlimited / not configured.
+  maxSeats     Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members      OrganisationMember[]
+  invites      OrganisationInvite[]
+  primaryUsers User[] @relation("UserPrimaryOrganisation")
+}
+
+model OrganisationMember {
+  id             String @id @default(cuid())
+  userId         String
+  organisationId String
+  roleId         String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, organisationId])
+  @@index([organisationId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model OrganisationInvite {
+  id             String   @id @default(cuid())
+  email          String
+  token          String   @unique
+  organisationId String
+  roleId         String
+  invitedById    String?
+  expiresAt      DateTime
+  status         String   @default("pending") // pending | accepted | revoked | expired
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  invitedBy    User?        @relation(fields: [invitedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([organisationId])
+  @@index([email])
+  @@index([status])
+  @@index([organisationId, email, status])
+}
 
 // ...
 // Subscription Related Models.
