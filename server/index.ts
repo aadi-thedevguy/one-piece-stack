@@ -11,7 +11,6 @@ import {
 } from "react-router";
 import { createHonoServer } from "react-router-hono-server/node";
 import { functions, inngest } from "../app/lib/inngest.server";
-import { mountMcp } from "./mcp";
 import { cspNonceMiddleware } from "./middleware/cspnonce";
 import { epicLogger } from "./middleware/epic-logger";
 import { ALLOW_INDEXING } from "./middleware/misc";
@@ -58,8 +57,14 @@ export default createHonoServer({
       })
     );
 
-    // Streamable HTTP MCP (auth required — see server/mcp + docs/mcp.md)
-    mountMcp(server);
+    server.on(
+      ["GET", "PUT", "POST"],
+      "/api/inngest",
+      serve({
+        client: inngest,
+        functions,
+      })
+    );
 
     server.use(compress());
 
