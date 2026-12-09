@@ -65,7 +65,7 @@ export async function requireUserWithRole(request: Request, name: string) {
   const userId = await requireUserId(request);
   const user = await prisma.user.findFirst({
     select: { id: true },
-    where: { id: userId, roles: { some: { name } } },
+    where: { id: userId, roles: { some: { name, scope: "platform" } } },
   });
   if (!user) {
     throw data(
@@ -92,6 +92,7 @@ export async function requireUserWithPermission(
       id: userId,
       roles: {
         some: {
+          scope: "platform",
           permissions: {
             some: {
               ...permissionData,
@@ -180,7 +181,9 @@ export async function signup({
           email: email.toLowerCase(),
           username: username.toLowerCase(),
           name,
-          roles: { connect: { name: "user" } },
+          roles: {
+            connect: { scope_name: { scope: "platform", name: "user" } },
+          },
           password: {
             create: {
               hash: hashedPassword,
@@ -224,7 +227,7 @@ export async function signupWithConnection({
       email: email.toLowerCase(),
       username: username.toLowerCase(),
       name,
-      roles: { connect: { name: "user" } },
+      roles: { connect: { scope_name: { scope: "platform", name: "user" } } },
       connections: { create: { providerId, providerName } },
     },
     select: { id: true },

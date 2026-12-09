@@ -1,9 +1,11 @@
 import { invariantResponse } from "@epic-web/invariant";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Form, Link } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
 import { Button } from "~/components/ui/button";
 import { requireUserId } from "~/lib/auth/auth.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { formatOrgRoleLabel } from "~/lib/organisation";
 import { redirectWithToast } from "~/lib/toast.server";
@@ -43,7 +45,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   if (isExpired && invite.status === "pending") {
     await prisma.organisationInvite.update({
       where: { id: invite.id },
-      data: { status: "expired" },
+      data: { status: "expired", pendingEmail: null },
     });
     invite.status = "expired";
   }
@@ -73,6 +75,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export async function action({ request, params }: Route.ActionArgs) {
   const userId = await requireUserId(request);
+  const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const token = params.token;
   invariantResponse(token, "Invite token required", { status: 400 });
 
@@ -100,7 +104,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (invite.expiresAt.getTime() < Date.now()) {
     await prisma.organisationInvite.update({
       where: { id: invite.id },
-      data: { status: "expired" },
+      data: { status: "expired", pendingEmail: null },
     });
     return redirectWithToast(`/invites/${token}`, {
       type: "error",
@@ -130,7 +134,7 @@ export async function action({ request, params }: Route.ActionArgs) {
           status: "pending",
           expiresAt: { gt: new Date() },
         },
-        data: { status: "accepted" },
+        data: { status: "accepted", pendingEmail: null },
       });
 
       if (accepted.count !== 1) {
@@ -181,10 +185,10 @@ export async function action({ request, params }: Route.ActionArgs) {
   );
 }
 
-export const meta: Route.MetaFunction = ({ data }) => [
+export const meta: Route.MetaFunction = ({ loaderData }) => [
   {
-    title: data?.invite
-      ? `Join ${data.invite.organisation.name} | One Piece App`
+    title: loaderData?.invite
+      ? `Join ${loaderData.invite.organisation.name} | One Piece App`
       : "Organisation Invite | One Piece App",
   },
 ];
@@ -241,6 +245,7 @@ export default function AcceptOrganisationInviteRoute({
 
         {canAccept ? (
           <Form method="POST">
+            <AuthenticityTokenInput />
             <Button className="w-full" type="submit">
               Accept invite
             </Button>

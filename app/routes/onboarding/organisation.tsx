@@ -3,12 +3,14 @@ import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Building2, UserPlus } from "lucide-react";
 import { data, Form, Link } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
 import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
 import { Button } from "~/components/ui/button";
 import { requireUserId } from "~/lib/auth/auth.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import {
   createOrganisationWithOwner,
@@ -26,6 +28,8 @@ export const handle: SEOHandle = {
 
 export const middleware = [requireUserMiddleware];
 
+const ORG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 const CreateOrganisationSchema = z.object({
   intent: z.literal("create"),
   name: z
@@ -42,7 +46,7 @@ const CreateOrganisationSchema = z.object({
         .trim()
         .min(2, { message: "Slug is too short" })
         .max(48, { message: "Slug is too long" })
-        .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
+        .regex(ORG_SLUG_REGEX, {
           message: "Use lowercase letters, numbers, and hyphens",
         }),
     ])
@@ -70,13 +74,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 export async function action({ request }: Route.ActionArgs) {
   const userId = await requireUserId(request);
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const submission = await parseWithZod(formData, {
     schema: CreateOrganisationSchema.superRefine(async (value, ctx) => {
       const slug =
         value.slug && value.slug.length > 0
           ? value.slug
           : slugifyOrganisationName(value.name);
-      if (!slug) {
+      if (!slug || slug.length < 2 || !ORG_SLUG_REGEX.test(slug)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["name"],
@@ -111,13 +116,33 @@ export async function action({ request }: Route.ActionArgs) {
       ? submission.value.slug
       : slugifyOrganisationName(submission.value.name);
 
-  const organisation = await createOrganisationWithOwner({
-    name: submission.value.name,
-    slug,
-    supportEmail: submission.value.supportEmail || null,
-    ownerUserId: userId,
-    setAsPrimary: true,
-  });
+  let organisation: Awaited<ReturnType<typeof createOrganisationWithOwner>>;
+  try {
+    organisation = await createOrganisationWithOwner({
+      name: submission.value.name,
+      slug,
+      supportEmail: submission.value.supportEmail || null,
+      ownerUserId: userId,
+      setAsPrimary: true,
+    });
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      return data(
+        {
+          result: submission.reply({
+            fieldErrors: { slug: ["That organisation slug is already taken"] },
+          }),
+        },
+        { status: 400 }
+      );
+    }
+    throw error;
+  }
 
   // Prefer the newly created workspace as the user's primary organisation.
   await prisma.user.update({
@@ -148,6 +173,7 @@ export default function OrganisationOnboardingRoute({
     onValidate({ formData }) {
       return parseWithZod(formData, { schema: CreateOrganisationSchema });
     },
+    shouldRevalidate: "onBlur",
     defaultValue: {
       intent: "create",
       name: "",
@@ -229,6 +255,7 @@ export default function OrganisationOnboardingRoute({
           </p>
         </div>
         <Form method="POST" {...getFormProps(form)} className="space-y-2">
+          <AuthenticityTokenInput />
           <input name="intent" type="hidden" value="create" />
           <Field
             errors={fields.name.errors}

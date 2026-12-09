@@ -1,4 +1,4 @@
-/** Shared Role.name values used for organisation membership (global Role table). */
+/** Tenant-scoped Role.name values used for organisation membership (scope = organisationId). */
 export const ORG_ROLE_OWNER = "owner";
 /** Distinct from platform Role "admin" to avoid permission bleed. */
 export const ORG_ROLE_ADMIN = "org-admin";

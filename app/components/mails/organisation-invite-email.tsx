@@ -24,7 +24,7 @@ export const OrganisationInviteEmail = ({
   roleName,
   inviteUrl,
 }: OrganisationInviteEmailProps) => (
-  <E.Html>
+  <E.Html dir="ltr" lang="en">
     <E.Head />
     <E.Preview>
       You have been invited to join {organisationName} on One Piece App
@@ -41,9 +41,9 @@ export const OrganisationInviteEmail = ({
           {inviterName} invited you to join <strong>{organisationName}</strong>{" "}
           as <strong>{roleName}</strong>.
         </E.Text>
-        <E.Link href={inviteUrl} style={button}>
+        <E.Button href={inviteUrl} style={button}>
           Accept invitation
-        </E.Link>
+        </E.Button>
         <E.Hr style={hr} />
         <E.Text style={paragraphStyles}>
           Or open this link:
@@ -61,3 +61,11 @@ export const OrganisationInviteEmail = ({
     </E.Body>
   </E.Html>
 );
+
+export default OrganisationInviteEmail;
+OrganisationInviteEmail.PreviewProps = {
+  inviterName: "Aditya",
+  inviteUrl: "https://example.com/invites/sample-token",
+  organisationName: "One Piece Demo Org",
+  roleName: "org-admin",
+} satisfies OrganisationInviteEmailProps;

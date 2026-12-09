@@ -119,7 +119,7 @@ async function processEmailWithResend(email: Record<string, any>) {
   if (response.ok && parsedData.success) {
     return {
       status: "success",
-      data: parsedData,
+      data: parsedData.data,
     } as const;
   }
 
@@ -203,14 +203,19 @@ async function processEmailWithSes(email: Record<string, any>) {
   }
 }
 
+let sesClient: SESClient | null = null;
+
 function getSesClient() {
-  return new SESClient({
-    region: process.env.AWS_REGION,
-    credentials: {
-      accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-    },
-  });
+  if (!sesClient) {
+    sesClient = new SESClient({
+      region: process.env.AWS_REGION,
+      credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+      },
+    });
+  }
+  return sesClient;
 }
 
 /** Local SMTP via Mailtrap Local (see docker-compose `mailtrap-local`). */
@@ -223,7 +228,9 @@ async function processEmailWithMailtrap(email: Record<string, any>) {
     host,
     port,
     secure: false,
-    tls: { rejectUnauthorized: false },
+    ...(process.env.NODE_ENV === "production"
+      ? {}
+      : { tls: { rejectUnauthorized: false } }),
   });
 
   try {

@@ -107,19 +107,24 @@ model Permission {
 }
 
 model Role {
-  id          String @id @default(cuid())
-  name        String @unique
-  description String @default("")
+  id             String  @id @default(cuid())
+  name           String
+  /// "platform" for global roles (admin, user, superadmin); organisation.id for tenant roles.
+  scope          String  @default("platform")
+  organisationId String?
+  description    String  @default("")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users       User[]
-  permissions Permission[]
-
-  /// Organisation memberships / invites that use this shared role (owner, org-admin, member).
+  users               User[]
+  permissions         Permission[]
+  organisation        Organisation?        @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   organisationMembers OrganisationMember[]
   organisationInvites OrganisationInvite[]
+
+  @@unique([scope, name])
+  @@index([organisationId])
 }
 
 model Verification {
@@ -186,7 +191,7 @@ model Passkey {
 
 
 // ...
-// Organisation Models — RBAC reuses shared Role + Permission (no org-role tables).
+// Organisation Models — Tenant-scoped Role (scope = organisationId) reuses Role + Permission.
 // Subscriptions stay on User; org access is gated via the billing owner's plan when needed.
 // ...
 
@@ -201,6 +206,7 @@ model Organisation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  roles        Role[]
   members      OrganisationMember[]
   invites      OrganisationInvite[]
   primaryUsers User[] @relation("UserPrimaryOrganisation")
@@ -217,7 +223,7 @@ model OrganisationMember {
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@unique([userId, organisationId])
   @@index([organisationId])
@@ -228,6 +234,9 @@ model OrganisationMember {
 model OrganisationInvite {
   id             String   @id @default(cuid())
   email          String
+  /// Normalized lowercase email while status is "pending", null otherwise,
+  /// enforcing at most one pending invite per email per organisation in PostgreSQL.
+  pendingEmail   String?
   token          String   @unique
   organisationId String
   roleId         String
@@ -239,9 +248,10 @@ model OrganisationInvite {
   updatedAt DateTime @updatedAt
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   invitedBy    User?        @relation(fields: [invitedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
+  @@unique([organisationId, pendingEmail])
   @@index([organisationId])
   @@index([email])
   @@index([status])

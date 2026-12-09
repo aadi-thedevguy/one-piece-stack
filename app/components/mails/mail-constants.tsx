@@ -44,6 +44,7 @@ const linkStyle = {
 const button = {
   backgroundColor: "#000000",
   borderRadius: "4px",
+  boxSizing: "border-box" as const,
   color: "#ffffff",
   fontSize: "16px",
   textDecoration: "none",

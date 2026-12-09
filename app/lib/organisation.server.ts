@@ -32,7 +32,8 @@ export function slugifyOrganisationName(name: string) {
     .trim()
     .replace(SLUG_SANITIZE_REGEX, "-")
     .replace(SLUG_TRIM_REGEX, "")
-    .slice(0, 48);
+    .slice(0, 48)
+    .replace(SLUG_TRIM_REGEX, "");
 }
 
 /** Active pending invites only — expired rows must not consume seats. */
@@ -44,14 +45,17 @@ export function activePendingInviteWhere(organisationId: string) {
   };
 }
 
-export async function expireStaleOrganisationInvites(organisationId?: string) {
-  return prisma.organisationInvite.updateMany({
+export async function expireStaleOrganisationInvites(
+  organisationId?: string,
+  db: Pick<typeof prisma, "organisationInvite"> = prisma
+) {
+  return db.organisationInvite.updateMany({
     where: {
       status: "pending",
       expiresAt: { lte: new Date() },
       ...(organisationId ? { organisationId } : {}),
     },
-    data: { status: "expired" },
+    data: { status: "expired", pendingEmail: null },
   });
 }
 
@@ -88,12 +92,11 @@ function permissionMatches(
   return permission.action === action && permission.entity === entity;
 }
 
-/**
- * Ensures global owner / org-admin / member Role rows exist and are wired to
- * org Permission rows. Safe to call repeatedly (signup, seed, org create).
- */
-export async function ensureOrganisationRoles() {
-  const permissions = await ensureOrganisationPermissions();
+async function createOrganisationRolesInTx(
+  tx: Pick<typeof prisma, "role">,
+  organisationId: string,
+  permissions: Array<{ id: string; action: string; entity: string }>
+) {
   const allPermissionIds = permissions.map((permission) => ({
     id: permission.id,
   }));
@@ -116,8 +119,26 @@ export async function ensureOrganisationRoles() {
     )
     .map((permission) => ({ id: permission.id }));
 
-  // Create with defaults; on update only refresh description so dashboard
-  // permission toggles on these shared roles are never wiped by signup/create.
+  const roleSpecs = [
+    {
+      name: ORG_ROLE_OWNER,
+      description: "Organisation owner with full control",
+      permissionIds: allPermissionIds,
+    },
+    {
+      name: ORG_ROLE_ADMIN,
+      description: "Manage members, invites, and role permissions",
+      permissionIds: adminPermissionIds,
+    },
+    {
+      name: ORG_ROLE_MEMBER,
+      description: "Standard organisation member",
+      permissionIds: memberPermissionIds,
+    },
+  ];
+
+  // Create with defaults if missing; never overwrite permissions on existing
+  // tenant roles so dashboard toggles are preserved.
   const ensureRole = async ({
     name,
     description,
@@ -127,19 +148,17 @@ export async function ensureOrganisationRoles() {
     description: string;
     permissionIds: Array<{ id: string }>;
   }) => {
-    const existing = await prisma.role.findUnique({
-      where: { name },
+    const existing = await tx.role.findUnique({
+      where: { scope_name: { scope: organisationId, name } },
       select: { id: true, name: true },
     });
     if (existing) {
-      return prisma.role.update({
-        where: { name },
-        data: { description },
-        select: { id: true, name: true },
-      });
+      return existing;
     }
-    return prisma.role.create({
+    return tx.role.create({
       data: {
+        scope: organisationId,
+        organisationId,
         name,
         description,
         permissions: { connect: permissionIds },
@@ -148,32 +167,22 @@ export async function ensureOrganisationRoles() {
     });
   };
 
-  const [ownerRole, adminRole, memberRole] = await Promise.all([
-    ensureRole({
-      name: ORG_ROLE_OWNER,
-      description: "Organisation owner with full control",
-      permissionIds: allPermissionIds,
-    }),
-    ensureRole({
-      name: ORG_ROLE_ADMIN,
-      description: "Manage members, invites, and role permissions",
-      permissionIds: adminPermissionIds,
-    }),
-    ensureRole({
-      name: ORG_ROLE_MEMBER,
-      description: "Standard organisation member",
-      permissionIds: memberPermissionIds,
-    }),
-  ]);
+  const [ownerRole, adminRole, memberRole] = await Promise.all(
+    roleSpecs.map(ensureRole)
+  );
 
   return { ownerRole, adminRole, memberRole };
 }
 
-export async function getOrganisationRoleByName(name: string) {
-  return prisma.role.findUnique({
-    where: { name },
-    select: { id: true, name: true, description: true },
-  });
+/**
+ * Ensures tenant-scoped owner / org-admin / member Role rows exist
+ * for the given organisation without modifying existing permission links.
+ */
+export async function ensureOrganisationRolesForOrganisation(
+  organisationId: string
+) {
+  const permissions = await ensureOrganisationPermissions();
+  return createOrganisationRolesInTx(prisma, organisationId, permissions);
 }
 
 export async function createOrganisationWithOwner({
@@ -191,7 +200,7 @@ export async function createOrganisationWithOwner({
   maxSeats?: number | null;
   setAsPrimary?: boolean;
 }) {
-  const { ownerRole } = await ensureOrganisationRoles();
+  const permissions = await ensureOrganisationPermissions();
 
   const organisation = await prisma.$transaction(async (tx) => {
     const created = await tx.organisation.create({
@@ -200,14 +209,22 @@ export async function createOrganisationWithOwner({
         slug,
         supportEmail: supportEmail || null,
         maxSeats,
-        members: {
-          create: {
-            userId: ownerUserId,
-            roleId: ownerRole.id,
-          },
-        },
       },
       select: { id: true, name: true, slug: true, maxSeats: true },
+    });
+
+    const { ownerRole } = await createOrganisationRolesInTx(
+      tx,
+      created.id,
+      permissions
+    );
+
+    await tx.organisationMember.create({
+      data: {
+        userId: ownerUserId,
+        organisationId: created.id,
+        roleId: ownerRole.id,
+      },
     });
 
     if (setAsPrimary) {

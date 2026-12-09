@@ -27,6 +27,12 @@ Production-ready SaaS Starter Kit with emphasis on Security and Scale so YOU can
 ## Features
 
 - Email/Password Auth with Email OTP, Google/Twitter Providers and Admin Dashboard with User Management.
+- Organizations with Owner / Admin / Member RBAC, invites, and an optional seat model (after enabling org onboarding).
+- Superadmin analytics shell for platform-wide insights (after enabling superadmin).
+- Internationalisation with a navbar language switcher (en / de / es / fr).
+- Markdown / MDX content pages under `content/articles` with Copy as Markdown and `llms.txt`.
+- Offline-friendly local services via Docker Compose (Postgres, Redis, Garage, Mailtrap).
+- React Email preview (`pnpm email:dev`) and Playwright e2e smoke tests.
 - Customizable Copy Writing Components and Pages like Privacy Policy, Terms of Service, Cookie Policy, Testimonials, Product Demo, Pricing, FAQ etc.
 - Health check route
 - Dark Mode Support
@@ -54,7 +60,7 @@ Because the storage implementation uses the S3 API, Cloudflare R2 can be replace
 
 ### Email — Resend
 
-We use Resend to send all kinds of emails by default. You can choose your email provider using the `EMAIL_PROVIDER` environment variable (`resend`, `ses`, or `mailtrap` for local SMTP via Mailtrap Local — see [docs/local-services.md](docs/local-services.md)):
+We use Resend to send all kinds of emails by default. You can choose your email provider using the `EMAIL_PROVIDER` environment variable:
 
 Before sending emails with resend, you'll need to add and verify your sending domain with Resend by configuring the required DNS records.
 
@@ -211,13 +217,16 @@ pnpm dlx one-piece-app
 
 Replace .env.example with .env and fill in the values.
 
-Start local infra (Postgres, Redis, Garage S3, Mailtrap Local email):
+Start local Stack:
 
 ```sh
-pnpm dev:offline
-```
+# Baseline (Postgres + Redis from docker-compose.yaml)
+docker compose up -d
 
-See [docs/local-services.md](docs/local-services.md) for offline mode (Garage bucket/keys, Mailtrap Local, skipping Plausible/Sentry, Inngest CLI).
+# After enabling offline local services:
+# pnpm dev:offline
+# → starts postgres, redis, garage, and mailtrap
+```
 
 Generate Prisma Client Types and Seed the Database:
 
@@ -248,10 +257,74 @@ docker run -p 3000:3000 my-app
 
 #### Other Available Scripts
 
-- `pnpm check`: Run Oxlint
+- `pnpm check`: Run Oxlint / Ultracite checks
 - `pnpm db:push`: Push schema changes to database
 - `pnpm db:studio`: Open database studio UI
 - `pnpm db:seed`: Seeding the Database
+- `pnpm email:dev`: React Email preview on port 5000
+- `pnpm dev:inngest`: Inngest Dev Server CLI
+- `pnpm dev:offline`: Local Docker infra (after enabling offline services)
+
+### Offline / local services
+
+Checkout our [Local Services Guide](docs/local-services.md) for details.
+
+### Internationalisation
+
+- Dictionaries live under `app/locales/` in scopes `shared`, `marketing`, and `saas`.
+- Supported locales: `en`, `de`, `es`, `fr` (`SUPPORTED_LOCALES` in `app/locales/index.ts`).
+- Navbar switcher: `app/components/layout/locale-switch.tsx` posts to `/resources/locale-switch` and persists via cookie (`app/lib/locale.server.ts`).
+- In components, use `useTranslation(scope)` from `app/lib/i18n.ts`.
+
+**Adding a locale**
+
+1. Add the code to `SUPPORTED_LOCALES` and `localeLabels`.
+2. Create `app/locales/{shared,marketing,saas}/<code>.ts` with the same keys as English.
+3. Register the catalogs in `app/locales/index.ts`.
+4. Confirm the navbar dropdown lists the new label.
+
+### Markdown content pages
+
+1. Drop `.md` / `.mdx` files in `content/articles/` (slug = filename without extension). Optional YAML frontmatter: `title`, `description`.
+2. Build-time loader: `app/lib/content/articles.ts` (`import.meta.glob`, eager raw).
+3. Route: `/articles/:slug` → `app/routes/_marketing/articles/$slug.tsx` with `ArticlePage` + **Copy as Markdown** (`app/components/content/copy-page-menu.tsx`).
+4. LLM-friendly indexes: `/llms.txt` and `/llms-full.txt` under `app/routes/_seo/`.
+
+Replace hard-coded legal/marketing copy with articles when you want a single markdown source of truth.
+
+### Agent skills / AGENTS.md
+
+- Root [AGENTS.md](AGENTS.md) holds Ultracite rules plus One Piece Stack agent guidance.
+- Project skills (after enabling skills docs): `docs/skills/` — start at [docs/skills/README.md](docs/skills/README.md).
+- Core mirrors of Epic Stack patterns: `ops-auth`, `ops-database`, `ops-routing`, `ops-testing`, `ops-product-ux`, etc.
+- Optional upstream installs via `npx skills add …` (Hono, Prisma, React Email, Dodo, Sentry, AWS SDK) — lockfile: `skills-lock.json`; curated copies may also live under `.agents/skills/`.
+
+Prefer repo skills for day-to-day edits; install vendor skills when you need deeper upstream docs.
+
+### React Email preview
+
+Transactional templates live in `app/components/mails/`. Preview them in the browser:
+
+```sh
+pnpm email:dev
+# → http://localhost:5000 (after email CLI wiring: --dir ./app/components/mails)
+```
+
+Templates should export `PreviewProps` for sample data in the CLI. Mailtrap catches SMTP in offline mode; React Email preview is for layout/content review and does not replace Mailtrap.
+
+### Organizations (RBAC) & Superadmin
+
+**Organizations** (after enabling org onboarding):
+
+- System roles: **Owner > Admin > Member** (`app/lib/organisation.ts`).
+- Routes under `app/routes/organisation/$slug/` (dashboard, layout) and onboarding at `app/routes/onboarding/organisation.tsx`.
+- Invites, role badges, and optional seat limits for future billing gates — UI shows capacity; payment enforcement is separate.
+
+**Superadmin** (after enabling superadmin analytics):
+
+- Distinct shell under `app/routes/superadmin/` (not mixed into normal settings).
+- Platform insights (users, orgs, activity) via `app/lib/analytics.server.ts` and `app/components/superadmin/`.
+- Gate with a superadmin check (e.g. `userIsSuperadmin`) — keep consumer admin (`/admin`) and platform superadmin separate.
 
 ## Deployment
 

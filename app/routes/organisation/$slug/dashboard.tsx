@@ -4,6 +4,10 @@ import { invariantResponse } from "@epic-web/invariant";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { ChevronDown, UserPlus } from "lucide-react";
 import { data, Form, useFetcher } from "react-router";
+import {
+  AuthenticityTokenInput,
+  useAuthenticityToken,
+} from "remix-utils/csrf/react";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
 import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
@@ -25,6 +29,7 @@ import {
 } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { requireOrgMember } from "~/lib/auth/organisation.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import {
   formatOrgRoleLabel,
@@ -87,7 +92,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     capabilities.canInvite ||
     capabilities.canUpdateMember
       ? prisma.role.findMany({
-          where: { name: { in: [...ORG_SYSTEM_ROLES] } },
+          where: {
+            organisationId: context.organisation.id,
+            scope: context.organisation.id,
+            name: { in: [...ORG_SYSTEM_ROLES] },
+          },
           select: {
             id: true,
             name: true,
@@ -175,6 +184,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const slug = params.slug;
   invariantResponse(slug, "Organisation slug required", { status: 400 });
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const intent = String(formData.get("intent") || "");
 
   switch (intent) {
@@ -191,7 +201,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
 }
 
-export const meta: Route.MetaFunction = ({ data: routeData }) => [
+export const meta: Route.MetaFunction = ({ loaderData: routeData }) => [
   {
     title: routeData?.organisation
       ? `${routeData.organisation.name} | Organisation`
@@ -226,6 +236,7 @@ export default function OrganisationDashboardRoute({
     onValidate({ formData }) {
       return parseWithZod(formData, { schema: InviteMemberSchema });
     },
+    shouldRevalidate: "onBlur",
     defaultValue: {
       intent: "invite-member",
       email: "",
@@ -276,6 +287,10 @@ export default function OrganisationDashboardRoute({
                     {loaderData.seats.isLimited
                       ? ` ${loaderData.seats.seatsUsed}/${loaderData.seats.maxSeats} seats used.`
                       : " Seat limits are optional for future billing."}
+                    {loaderData.seats.isAtCapacity &&
+                    loaderData.seats.pendingInviteCount > 0
+                      ? " Re-inviting an address with a pending invite replaces it without using another seat."
+                      : ""}
                   </p>
                 </div>
                 <Badge variant="outline">
@@ -289,6 +304,7 @@ export default function OrganisationDashboardRoute({
                 method="POST"
                 {...getFormProps(inviteForm)}
               >
+                <AuthenticityTokenInput />
                 <input name="intent" type="hidden" value="invite-member" />
                 <Field
                   className="mb-0"
@@ -326,7 +342,11 @@ export default function OrganisationDashboardRoute({
                 </div>
                 <div className="flex items-start pt-7">
                   <StatusButton
-                    disabled={isPending || loaderData.seats.isAtCapacity}
+                    disabled={
+                      isPending ||
+                      (loaderData.seats.isAtCapacity &&
+                        loaderData.seats.pendingInviteCount === 0)
+                    }
                     status={
                       isPending ? "pending" : (inviteForm.status ?? "idle")
                     }
@@ -411,145 +431,193 @@ export default function OrganisationDashboardRoute({
           ) : null}
         </TabsContent>
 
-        <TabsContent className="mt-6 space-y-4" value="invites">
-          <div>
-            <h2 className="font-semibold text-xl">Pending invites</h2>
-            <p className="text-muted-foreground text-sm">
-              Invites expire automatically. Revoke anytime before acceptance.
-            </p>
-          </div>
-          {loaderData.canReadInvites ? null : (
-            <p className="text-muted-foreground text-sm">
-              You need the <code>read:invite</code> permission to view invites.
-            </p>
-          )}
-          {loaderData.canReadInvites && loaderData.invites.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              No pending invites right now.
-            </p>
-          ) : null}
-          {loaderData.canReadInvites && loaderData.invites.length > 0 ? (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Expires</TableHead>
-                    {loaderData.canDeleteInvite ? (
-                      <TableHead className="text-right">Actions</TableHead>
-                    ) : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loaderData.invites.map((invite) => (
-                    <TableRow key={invite.id}>
-                      <TableCell>{invite.email}</TableCell>
-                      <TableCell>
-                        <OrganisationRoleBadge roleName={invite.role.name} />
-                      </TableCell>
-                      <TableCell>
-                        {new Date(invite.expiresAt).toLocaleDateString()}
-                      </TableCell>
-                      {loaderData.canDeleteInvite ? (
-                        <TableCell className="text-right">
-                          <RevokeInviteButton inviteId={invite.id} />
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : null}
-        </TabsContent>
+        <InvitesTabContent
+          canDeleteInvite={loaderData.canDeleteInvite}
+          canReadInvites={loaderData.canReadInvites}
+          invites={loaderData.invites}
+        />
 
-        <TabsContent className="mt-6 space-y-6" value="roles">
-          <div>
-            <h2 className="font-semibold text-xl">Roles & permissions</h2>
-            <p className="text-muted-foreground text-sm">
-              Shared Role / Permission rows power Owner, Admin, and Member.
-              Platform admin stays a separate role.
-            </p>
-          </div>
-          {loaderData.canReadRoles ? null : (
-            <p className="text-muted-foreground text-sm">
-              You need the <code>read:role</code> permission to view role
-              accesses.
-            </p>
-          )}
-          {loaderData.canManageRoles ? null : loaderData.canReadRoles ? (
-            <p className="text-muted-foreground text-sm">
-              You need the <code>update:role</code> permission to edit role
-              accesses.
-            </p>
-          ) : null}
-          <div className="space-y-6">
-            {loaderData.canReadRoles
-              ? loaderData.roles.map((role) => {
-                  const enabledIds = new Set(
-                    role.permissions.map((permission) => permission.id)
-                  );
-                  return (
-                    <section
-                      className="space-y-3 rounded-lg border p-5"
-                      key={role.id}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-medium text-lg">
-                              {formatOrgRoleLabel(role.name)}
-                            </h3>
-                            <OrganisationRoleBadge roleName={role.name} />
-                          </div>
-                          <p className="text-muted-foreground text-sm">
-                            {role.description || "No description"}
-                          </p>
-                        </div>
-                        {role.isSystem ? (
-                          <Badge variant="outline">System</Badge>
-                        ) : null}
-                      </div>
-                      <div className="grid gap-2 md:grid-cols-2">
-                        {loaderData.permissions.map((permission) => {
-                          const label = `${permission.action}:${permission.entity}`;
-                          const enabled = enabledIds.has(permission.id);
-                          return (
-                            <label
-                              className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
-                              htmlFor={`${role.id}-${permission.id}`}
-                              key={permission.id}
-                            >
-                              <span>
-                                <span className="font-medium">{label}</span>
-                                <span className="ml-2 text-muted-foreground">
-                                  ({permission.access})
-                                </span>
-                              </span>
-                              <PermissionToggle
-                                disabled={
-                                  !loaderData.canManageRoles ||
-                                  (role.name === ORG_ROLE_OWNER &&
-                                    loaderData.membership.roleName !==
-                                      ORG_ROLE_OWNER)
-                                }
-                                enabled={enabled}
-                                permissionId={permission.id}
-                                roleId={role.id}
-                              />
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  );
-                })
-              : null}
-          </div>
-        </TabsContent>
+        <RolesTabContent
+          canManageRoles={loaderData.canManageRoles}
+          canReadRoles={loaderData.canReadRoles}
+          membershipRoleName={loaderData.membership.roleName}
+          permissions={loaderData.permissions}
+          roles={loaderData.roles}
+        />
       </Tabs>
     </div>
+  );
+}
+
+function InvitesTabContent({
+  canReadInvites,
+  canDeleteInvite,
+  invites,
+}: {
+  canReadInvites: boolean;
+  canDeleteInvite: boolean;
+  invites: Route.ComponentProps["loaderData"]["invites"];
+}) {
+  return (
+    <TabsContent className="mt-6 space-y-4" value="invites">
+      <div>
+        <h2 className="font-semibold text-xl">Pending invites</h2>
+        <p className="text-muted-foreground text-sm">
+          Invites expire automatically. Revoke anytime before acceptance.
+        </p>
+      </div>
+      {canReadInvites ? null : (
+        <p className="text-muted-foreground text-sm">
+          You need the <code>read:invite</code> permission to view invites.
+        </p>
+      )}
+      {canReadInvites && invites.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          No pending invites right now.
+        </p>
+      ) : null}
+      {canReadInvites && invites.length > 0 ? (
+        <div className="rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Email</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Expires</TableHead>
+                {canDeleteInvite ? (
+                  <TableHead className="text-right">Actions</TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {invites.map((invite) => (
+                <TableRow key={invite.id}>
+                  <TableCell>{invite.email}</TableCell>
+                  <TableCell>
+                    <OrganisationRoleBadge roleName={invite.role.name} />
+                  </TableCell>
+                  <TableCell>
+                    {new Date(invite.expiresAt).toLocaleDateString()}
+                  </TableCell>
+                  {canDeleteInvite ? (
+                    <TableCell className="text-right">
+                      <RevokeInviteButton inviteId={invite.id} />
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : null}
+    </TabsContent>
+  );
+}
+
+function RolesTabContent({
+  canReadRoles,
+  canManageRoles,
+  membershipRoleName,
+  roles,
+  permissions,
+}: {
+  canReadRoles: boolean;
+  canManageRoles: boolean;
+  membershipRoleName: string;
+  roles: Route.ComponentProps["loaderData"]["roles"];
+  permissions: Route.ComponentProps["loaderData"]["permissions"];
+}) {
+  return (
+    <TabsContent className="mt-6 space-y-6" value="roles">
+      <div>
+        <h2 className="font-semibold text-xl">Roles & permissions</h2>
+        <p className="text-muted-foreground text-sm">
+          Role permissions are scoped to this organisation for Owner, Admin, and
+          Member. Platform admin stays a separate role.
+        </p>
+      </div>
+      {canReadRoles ? null : (
+        <p className="text-muted-foreground text-sm">
+          You need the <code>read:role</code> permission to view role accesses.
+        </p>
+      )}
+      {canManageRoles ? null : canReadRoles ? (
+        <p className="text-muted-foreground text-sm">
+          You need the <code>update:role</code> permission to edit role
+          accesses.
+        </p>
+      ) : null}
+      <div className="space-y-6">
+        {canReadRoles
+          ? roles.map((role) => {
+              const enabledIds = new Set(
+                role.permissions.map((permission) => permission.id)
+              );
+              const isOwnerRestricted =
+                role.name === ORG_ROLE_OWNER &&
+                membershipRoleName !== ORG_ROLE_OWNER;
+              return (
+                <section
+                  className="space-y-3 rounded-lg border p-5"
+                  key={role.id}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-medium text-lg">
+                          {formatOrgRoleLabel(role.name)}
+                        </h3>
+                        <OrganisationRoleBadge roleName={role.name} />
+                      </div>
+                      <p className="text-muted-foreground text-sm">
+                        {role.description || "No description"}
+                      </p>
+                    </div>
+                    {role.isSystem ? (
+                      <Badge variant="outline">System</Badge>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-2 md:grid-cols-2">
+                    {permissions.map((permission) => {
+                      const label = `${permission.action}:${permission.entity}`;
+                      const enabled = enabledIds.has(permission.id);
+                      const isLockedOwnerCorePermission =
+                        role.name === ORG_ROLE_OWNER &&
+                        permission.entity === "role" &&
+                        (permission.action === "read" ||
+                          permission.action === "update");
+                      return (
+                        <label
+                          className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+                          htmlFor={`${role.id}-${permission.id}`}
+                          key={permission.id}
+                        >
+                          <span>
+                            <span className="font-medium">{label}</span>
+                            <span className="ml-2 text-muted-foreground">
+                              ({permission.access})
+                            </span>
+                          </span>
+                          <PermissionToggle
+                            disabled={
+                              !canManageRoles ||
+                              isOwnerRestricted ||
+                              isLockedOwnerCorePermission
+                            }
+                            enabled={enabled}
+                            permissionId={permission.id}
+                            roleId={role.id}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })
+          : null}
+      </div>
+    </TabsContent>
   );
 }
 
@@ -563,6 +631,7 @@ function MemberRoleMenu({
   selectedRoleId: string;
 }) {
   const fetcher = useFetcher();
+  const csrfToken = useAuthenticityToken();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -579,6 +648,7 @@ function MemberRoleMenu({
               if (role.id === selectedRoleId) return;
               fetcher.submit(
                 {
+                  csrf: csrfToken,
                   intent: "change-member-role",
                   memberId,
                   roleId: role.id,
@@ -600,6 +670,7 @@ function RevokeInviteButton({ inviteId }: { inviteId: string }) {
   const dc = useDoubleCheck();
   return (
     <fetcher.Form method="POST">
+      <AuthenticityTokenInput />
       <input name="intent" type="hidden" value="revoke-invite" />
       <input name="inviteId" type="hidden" value={inviteId} />
       <Button
@@ -626,6 +697,7 @@ function PermissionToggle({
   disabled: boolean;
 }) {
   const fetcher = useFetcher();
+  const csrfToken = useAuthenticityToken();
   const pending = fetcher.state !== "idle";
   return (
     <input
@@ -636,6 +708,7 @@ function PermissionToggle({
       onChange={() => {
         fetcher.submit(
           {
+            csrf: csrfToken,
             intent: "toggle-role-permission",
             roleId,
             permissionId,

@@ -65,7 +65,7 @@ export const SubscriptionEmail = ({
   const actionLink = `${baseUrl}/my-profile`;
 
   return (
-    <E.Html>
+    <E.Html dir="ltr" lang="en">
       <E.Head />
       <E.Preview>{preview}</E.Preview>
       <E.Body style={main}>

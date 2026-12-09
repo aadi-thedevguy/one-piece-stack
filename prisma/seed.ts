@@ -11,7 +11,8 @@ import {
 } from "~/lib/organisation";
 import {
   createOrganisationWithOwner,
-  ensureOrganisationRoles,
+  ensureOrganisationPermissions,
+  ensureOrganisationRolesForOrganisation,
   ensureUserHasOrganisation,
 } from "~/lib/organisation.server";
 import { getOrCreateCustomer, getOrCreateProduct } from "~/lib/payment.server";
@@ -147,7 +148,7 @@ async function seed() {
   }
 
   console.time("🧹 Cleaning up the database...");
-  // Ordered deletes: children before parents (role FKs use Restrict).
+  // Ordered deletes: children before parents.
   await prisma.organisationInvite.deleteMany();
   await prisma.organisationMember.deleteMany();
   await prisma.organisation.deleteMany();
@@ -216,7 +217,7 @@ async function seed() {
       },
     },
   });
-  const { ownerRole, adminRole, memberRole } = await ensureOrganisationRoles();
+  await ensureOrganisationPermissions();
   console.timeEnd("👑 Created roles...");
 
   console.time("⚙️ Creating app settings...");
@@ -235,7 +236,11 @@ async function seed() {
       active: true,
       password: { create: createPassword("password") },
       roles: {
-        connect: [{ name: "admin" }, { name: "superadmin" }, { name: "user" }],
+        connect: [
+          { scope_name: { scope: "platform", name: "admin" } },
+          { scope_name: { scope: "platform", name: "superadmin" } },
+          { scope_name: { scope: "platform", name: "user" } },
+        ],
       },
     },
   });
@@ -280,7 +285,7 @@ async function seed() {
         ...userData,
         password: { create: createPassword(userData.username) },
         active: i % 2 === 0,
-        roles: { connect: { name: "user" } },
+        roles: { connect: { scope_name: { scope: "platform", name: "user" } } },
       },
     });
     createdUsers.push(user);
@@ -312,6 +317,9 @@ async function seed() {
     setAsPrimary: true,
   });
 
+  const { ownerRole, adminRole, memberRole } =
+    await ensureOrganisationRolesForOrganisation(demoOrganisation.id);
+
   for (const [index, member] of createdUsers.slice(0, 3).entries()) {
     const roleId =
       index === 0 ? adminRole.id : index === 1 ? adminRole.id : memberRole.id;
@@ -333,7 +341,7 @@ async function seed() {
   await ensureUserHasOrganisation(adminUser);
 
   console.log(
-    `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with shared roles ${ORG_ROLE_OWNER}/${ORG_ROLE_ADMIN}/${ORG_ROLE_MEMBER} (role ids ${ownerRole.id.slice(0, 6)}…)`
+    `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with tenant roles ${ORG_ROLE_OWNER}/${ORG_ROLE_ADMIN}/${ORG_ROLE_MEMBER} (owner role id ${ownerRole.id.slice(0, 6)}…)`
   );
   console.timeEnd("🏢 Creating organisations for every user...");
 

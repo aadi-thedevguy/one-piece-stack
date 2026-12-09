@@ -29,7 +29,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       createdAt: true,
       id: true,
       image: true,
-      roles: { select: { name: true } },
+      roles: { where: { scope: "platform" }, select: { name: true } },
       subscription: {
         include: {
           plan: true,

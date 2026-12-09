@@ -84,3 +84,7 @@ export function EmailChangeNoticeEmail({ userId }: { userId: string }) {
     </E.Html>
   );
 }
+
+EmailChangeNoticeEmail.PreviewProps = {
+  userId: "user_123456",
+};

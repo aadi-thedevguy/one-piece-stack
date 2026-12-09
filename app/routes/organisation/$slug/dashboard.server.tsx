@@ -66,6 +66,8 @@ export async function inviteMemberAction({
       const role = await prisma.role.findFirst({
         where: {
           id: value.roleId,
+          organisationId: context.organisation.id,
+          scope: context.organisation.id,
           name: { in: [...ORG_SYSTEM_ROLES] },
         },
         select: { id: true, name: true },
@@ -82,7 +84,7 @@ export async function inviteMemberAction({
       const existingMember = await prisma.organisationMember.findFirst({
         where: {
           organisationId: context.organisation.id,
-          user: { email: value.email },
+          user: { email: { equals: value.email, mode: "insensitive" } },
         },
         select: { id: true },
       });
@@ -95,13 +97,17 @@ export async function inviteMemberAction({
       }
 
       // Soft seat gate for future billing: only when maxSeats is configured.
+      // Exclude active pending invites for the same email since re-inviting replaces them.
       if (context.organisation.maxSeats !== null) {
         const [memberCount, pendingInviteCount] = await Promise.all([
           prisma.organisationMember.count({
             where: { organisationId: context.organisation.id },
           }),
           prisma.organisationInvite.count({
-            where: activePendingInviteWhere(context.organisation.id),
+            where: {
+              ...activePendingInviteWhere(context.organisation.id),
+              NOT: { email: { equals: value.email, mode: "insensitive" } },
+            },
           }),
         ]);
         const seats = getOrganisationSeatSummary({
@@ -132,6 +138,8 @@ export async function inviteMemberAction({
   const role = await prisma.role.findFirstOrThrow({
     where: {
       id: submission.value.roleId,
+      organisationId: context.organisation.id,
+      scope: context.organisation.id,
       name: { in: [...ORG_SYSTEM_ROLES] },
     },
     select: { id: true, name: true },
@@ -150,32 +158,117 @@ export async function inviteMemberAction({
     select: { name: true, username: true },
   });
 
-  // Replace any prior pending invites for this email so seats stay accurate.
-  await prisma.organisationInvite.updateMany({
-    where: {
-      organisationId: context.organisation.id,
-      email: submission.value.email,
-      status: "pending",
-    },
-    data: { status: "revoked" },
-  });
-
+  const normalizedEmail = submission.value.email.trim().toLowerCase();
   const token = createOrganisationInviteToken();
-  await prisma.organisationInvite.create({
-    data: {
-      email: submission.value.email,
-      token,
-      organisationId: context.organisation.id,
-      roleId: role.id,
-      invitedById: context.userId,
-      expiresAt: getOrganisationInviteExpiry(),
-      status: "pending",
-    },
-  });
+
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await expireStaleOrganisationInvites(context.organisation.id, tx);
+
+        const existingMember = await tx.organisationMember.findFirst({
+          where: {
+            organisationId: context.organisation.id,
+            user: { email: { equals: normalizedEmail, mode: "insensitive" } },
+          },
+          select: { id: true },
+        });
+        if (existingMember) {
+          throw new Error("ALREADY_MEMBER");
+        }
+
+        if (context.organisation.maxSeats !== null) {
+          const [memberCount, pendingInviteCount] = await Promise.all([
+            tx.organisationMember.count({
+              where: { organisationId: context.organisation.id },
+            }),
+            tx.organisationInvite.count({
+              where: {
+                ...activePendingInviteWhere(context.organisation.id),
+                NOT: {
+                  email: { equals: normalizedEmail, mode: "insensitive" },
+                },
+              },
+            }),
+          ]);
+          const seats = getOrganisationSeatSummary({
+            memberCount,
+            pendingInviteCount,
+            maxSeats: context.organisation.maxSeats,
+          });
+          if (seats.isAtCapacity) {
+            throw new Error("AT_CAPACITY");
+          }
+        }
+
+        // Replace any prior pending invites for this email atomically inside the tx.
+        await tx.organisationInvite.updateMany({
+          where: {
+            organisationId: context.organisation.id,
+            email: { equals: normalizedEmail, mode: "insensitive" },
+            status: "pending",
+          },
+          data: { status: "revoked", pendingEmail: null },
+        });
+
+        await tx.organisationInvite.create({
+          data: {
+            email: normalizedEmail,
+            pendingEmail: normalizedEmail,
+            token,
+            organisationId: context.organisation.id,
+            roleId: role.id,
+            invitedById: context.userId,
+            expiresAt: getOrganisationInviteExpiry(),
+            status: "pending",
+          },
+        });
+      },
+      { isolationLevel: "Serializable" }
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message === "ALREADY_MEMBER") {
+      return data(
+        {
+          result: submission.reply({
+            fieldErrors: { email: ["That user is already a member"] },
+          }),
+        },
+        { status: 400 }
+      );
+    }
+    if (error instanceof Error && error.message === "AT_CAPACITY") {
+      return data(
+        {
+          result: submission.reply({
+            fieldErrors: {
+              email: [
+                "All seats are in use. Increase max seats or revoke a pending invite.",
+              ],
+            },
+          }),
+        },
+        { status: 400 }
+      );
+    }
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error.code === "P2034" || error.code === "P2002")
+    ) {
+      return redirectWithToast(`/organisation/${slug}/dashboard`, {
+        type: "error",
+        title: "Could not send invite",
+        description: "Try again — another invite update may have just landed.",
+      });
+    }
+    throw error;
+  }
 
   const inviteUrl = `${getDomainUrl(request)}/invites/${token}`;
   const emailResult = await sendEmail({
-    to: submission.value.email,
+    to: normalizedEmail,
     subject: `Join ${context.organisation.name} on One Piece App`,
     react: (
       <OrganisationInviteEmail
@@ -198,7 +291,7 @@ export async function inviteMemberAction({
   return redirectWithToast(`/organisation/${slug}/dashboard`, {
     type: "success",
     title: "Invite sent",
-    description: `Invitation emailed to ${submission.value.email}.`,
+    description: `Invitation emailed to ${normalizedEmail}.`,
   });
 }
 
@@ -240,6 +333,8 @@ export async function changeMemberRoleAction({
   const role = await prisma.role.findFirst({
     where: {
       id: submission.value.roleId,
+      organisationId: context.organisation.id,
+      scope: context.organisation.id,
       name: { in: [...ORG_SYSTEM_ROLES] },
     },
     select: { id: true, name: true },
@@ -345,7 +440,7 @@ export async function revokeInviteAction({
 
   await prisma.organisationInvite.update({
     where: { id: invite.id },
-    data: { status: "revoked" },
+    data: { status: "revoked", pendingEmail: null },
   });
 
   return redirectWithToast(`/organisation/${slug}/dashboard`, {
@@ -379,13 +474,15 @@ export async function toggleRolePermissionAction({
   const role = await prisma.role.findFirst({
     where: {
       id: submission.value.roleId,
+      organisationId: context.organisation.id,
+      scope: context.organisation.id,
       name: { in: [...ORG_SYSTEM_ROLES] },
     },
     select: { id: true, name: true },
   });
   invariantResponse(role, "Role not found", { status: 404 });
 
-  // Owner permissions are global shared Role rows — only owners may edit them.
+  // Only owners may edit owner role permissions within this organisation.
   if (
     role.name === ORG_ROLE_OWNER &&
     context.membership.role.name !== ORG_ROLE_OWNER
@@ -403,9 +500,23 @@ export async function toggleRolePermissionAction({
       entity: { in: ["organisation", "member", "role", "invite"] },
       access: "any",
     },
-    select: { id: true },
+    select: { id: true, action: true, entity: true },
   });
   invariantResponse(permission, "Permission not found", { status: 404 });
+
+  if (
+    role.name === ORG_ROLE_OWNER &&
+    submission.value.enabled === "false" &&
+    permission.entity === "role" &&
+    (permission.action === "read" || permission.action === "update")
+  ) {
+    return redirectWithToast(`/organisation/${slug}/dashboard`, {
+      type: "error",
+      title: "Core permission locked",
+      description:
+        "Owner must retain read:role and update:role so role management cannot be locked out.",
+    });
+  }
 
   if (submission.value.enabled === "true") {
     await prisma.role.update({
