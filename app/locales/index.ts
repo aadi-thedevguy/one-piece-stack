@@ -1,17 +1,18 @@
-import { marketingDe } from "./marketing/de";
 import { marketingEn } from "./marketing/en";
 import { marketingEs } from "./marketing/es";
 import { marketingFr } from "./marketing/fr";
-import { saasDe } from "./saas/de";
+import { marketingHi } from "./marketing/hi";
 import { saasEn } from "./saas/en";
 import { saasEs } from "./saas/es";
 import { saasFr } from "./saas/fr";
-import { sharedDe } from "./shared/de";
+import { saasHi } from "./saas/hi";
 import { sharedEn } from "./shared/en";
 import { sharedEs } from "./shared/es";
 import { sharedFr } from "./shared/fr";
+import { sharedHi } from "./shared/hi";
 
-export const SUPPORTED_LOCALES = ["en", "de", "es", "fr"] as const;
+/** Priority: English, Hindi, French, Spanish. */
+export const SUPPORTED_LOCALES = ["en", "hi", "fr", "es"] as const;
 
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
@@ -31,30 +32,30 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 export const localeLabels: Record<Locale, string> = {
   en: "English",
-  de: "Deutsch",
-  es: "Español",
+  hi: "हिन्दी",
   fr: "Français",
+  es: "Español",
 };
 
 const sharedCatalog = {
   en: sharedEn,
-  de: sharedDe,
-  es: sharedEs,
+  hi: sharedHi,
   fr: sharedFr,
+  es: sharedEs,
 } as const satisfies Record<Locale, SharedMessages>;
 
 const marketingCatalog = {
   en: marketingEn,
-  de: marketingDe,
-  es: marketingEs,
+  hi: marketingHi,
   fr: marketingFr,
+  es: marketingEs,
 } as const satisfies Record<Locale, MarketingMessages>;
 
 const saasCatalog = {
   en: saasEn,
-  de: saasDe,
-  es: saasEs,
+  hi: saasHi,
   fr: saasFr,
+  es: saasEs,
 } as const satisfies Record<Locale, SaasMessages>;
 
 const catalogs = {
