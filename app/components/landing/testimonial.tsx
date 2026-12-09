@@ -1,33 +1,7 @@
 import { StarFilledIcon } from "@radix-ui/react-icons";
 import { QuoteIcon } from "~/constants/icons";
+import { useTranslation } from "~/lib/i18n";
 import SectionTitle from "../layout/section-title";
-
-const testimonialData = [
-  {
-    id: 1,
-    name: "Sabo Masties",
-    designation: "Founder @ Rolex",
-    content:
-      "Our members are so impressed. It's intuitive. It's clean. It's distraction free. If you're building a community.",
-    star: 5,
-  },
-  {
-    id: 2,
-    name: "Margin Gesmu",
-    designation: "Founder @ UI Hunter",
-    content:
-      "Our members are so impressed. It's intuitive. It's clean. It's distraction free. If you're building a community.",
-    star: 5,
-  },
-  {
-    id: 3,
-    name: "William Smith",
-    designation: "Founder @ Trorex",
-    content:
-      "Our members are so impressed. It's intuitive. It's clean. It's distraction free. If you're building a community.",
-    star: 5,
-  },
-];
 
 interface Testimonial {
   content: string;
@@ -44,12 +18,16 @@ const SingleTestimonial = ({ testimonial }: { testimonial: Testimonial }) => {
 
   for (let index = 0; index < star; index++) {
     ratingIcons.push(
-      <StarFilledIcon className="h-6 w-6 text-yellow-500" key={index} />
+      <StarFilledIcon
+        aria-hidden="true"
+        className="h-6 w-6 text-yellow-500"
+        key={`star-${name}-${index}`}
+      />
     );
   }
 
   return (
-    <div className="w-full px-4 md:w-1/2 lg:w-1/3">
+    <div className="w-full md:w-1/2 md:px-2 lg:w-1/3">
       <div className="rounded-xl bg-card px-4 py-8 shadow-lg sm:px-8">
         <div className="mb-4 flex items-center gap-1">{ratingIcons}</div>
 
@@ -79,25 +57,53 @@ const SingleTestimonial = ({ testimonial }: { testimonial: Testimonial }) => {
   );
 };
 
-const Testimonials = () => (
-  <section className="bg-muted py-16">
-    <div className="container px-4">
-      <SectionTitle
-        center
-        highlighted="Clients Say"
-        paragraph="There are many variations of passages of Lorem Ipsum available but the majority have suffered alteration in some form."
-        subtitle="Testimonials"
-        title="What our"
-        width="640px"
-      />
+const Testimonials = () => {
+  const { t } = useTranslation("marketing");
 
-      <div className="mt-14 flex flex-wrap gap-y-8 lg:mt-20">
-        {testimonialData.map((testimonial) => (
-          <SingleTestimonial key={testimonial.name} testimonial={testimonial} />
-        ))}
+  const testimonialData = [
+    {
+      id: 1,
+      name: t("marketing.testimonials.1.name"),
+      designation: t("marketing.testimonials.1.designation"),
+      content: t("marketing.testimonials.1.content"),
+      star: 5,
+    },
+    {
+      id: 2,
+      name: t("marketing.testimonials.2.name"),
+      designation: t("marketing.testimonials.2.designation"),
+      content: t("marketing.testimonials.2.content"),
+      star: 5,
+    },
+    {
+      id: 3,
+      name: t("marketing.testimonials.3.name"),
+      designation: t("marketing.testimonials.3.designation"),
+      content: t("marketing.testimonials.3.content"),
+      star: 5,
+    },
+  ];
+
+  return (
+    <section className="bg-muted py-16">
+      <div className="container">
+        <SectionTitle
+          center
+          highlighted={t("marketing.testimonials.highlighted")}
+          paragraph={t("marketing.testimonials.paragraph")}
+          subtitle={t("marketing.testimonials.subtitle")}
+          title={t("marketing.testimonials.title")}
+          width="640px"
+        />
+
+        <div className="mt-14 flex flex-wrap gap-y-8 lg:mt-20">
+          {testimonialData.map((testimonial) => (
+            <SingleTestimonial key={testimonial.id} testimonial={testimonial} />
+          ))}
+        </div>
       </div>
-    </div>
-  </section>
-);
+    </section>
+  );
+};
 
 export default Testimonials;
