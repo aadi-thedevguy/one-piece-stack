@@ -1,5 +1,8 @@
+import { useTranslation } from "~/lib/i18n";
+
 function ValueProp() {
-  return <div>ValueProp</div>;
+  const { t } = useTranslation("marketing");
+  return <div>{t("marketing.valueProp.placeholder")}</div>;
 }
 
 export default ValueProp;

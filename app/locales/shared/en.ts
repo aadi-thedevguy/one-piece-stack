@@ -2,6 +2,7 @@ export const sharedEn = {
   "nav.home": "Home",
   "nav.pricing": "Pricing",
   "nav.login": "Log In",
+  "nav.contact": "Contact",
   "nav.language": "Language",
   "common.profile": "Profile",
   "common.logout": "Logout",
@@ -9,6 +10,7 @@ export const sharedEn = {
   "footer.legal": "Legal",
   "footer.socials": "Socials",
   "footer.contact": "Contact",
+  "footer.contactUs": "Contact Us",
   "footer.rights": "All rights reserved",
   "footer.home": "Home",
   "footer.pricing": "Pricing",
@@ -16,9 +18,9 @@ export const sharedEn = {
   "footer.tos": "Terms of Service",
   "footer.privacy": "Privacy Policy",
   "locale.en": "English",
-  "locale.de": "Deutsch",
-  "locale.es": "Español",
+  "locale.hi": "हिन्दी",
   "locale.fr": "Français",
+  "locale.es": "Español",
 } as const;
 
 export default sharedEn;
