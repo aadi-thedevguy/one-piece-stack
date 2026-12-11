@@ -19,9 +19,9 @@ export default function Navbar({ children }: { children: React.ReactNode }) {
             {t("nav.pricing")}
           </Button>
         </Link>
-        <Link aria-label="Contact Page" to="/contact">
+        <Link aria-label={t("nav.contact")} to="/contact">
           <Button size="lg" type="button" variant="link">
-            Contact
+            {t("nav.contact")}
           </Button>
         </Link>
       </nav>
