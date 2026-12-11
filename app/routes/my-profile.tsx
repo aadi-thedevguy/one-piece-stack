@@ -1,5 +1,5 @@
 import { invariantResponse } from "@epic-web/invariant";
-import { LayoutDashboard, LogOut, XCircle } from "lucide-react";
+import { Building2, LayoutDashboard, LogOut, XCircle } from "lucide-react";
 import { Img } from "openimg/react";
 import {
   Form,
@@ -29,7 +29,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       createdAt: true,
       id: true,
       image: true,
-      roles: { select: { name: true } },
+      roles: { where: { scope: "platform" }, select: { name: true } },
       subscription: {
         include: {
           plan: true,
@@ -120,6 +120,17 @@ export default function ProfileRoute() {
                 </Link>
               </Button>
             )}
+
+            <Button asChild>
+              <Link
+                className="flex items-center gap-1"
+                prefetch="intent"
+                to="/onboarding/organisation"
+              >
+                <Building2 className="h-4 w-4" />
+                <span>Organisations</span>
+              </Link>
+            </Button>
 
             <Button asChild>
               <Link prefetch="intent" to="/notes">

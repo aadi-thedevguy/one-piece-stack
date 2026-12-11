@@ -59,7 +59,7 @@ import {
 import { prisma } from "~/lib/db.server";
 import { cancelSubscription } from "~/lib/payment.server";
 import { redirectWithToast } from "~/lib/toast.server";
-import { useDoubleCheck } from "~/lib/utils";
+import { getReferrerRoute, useDoubleCheck } from "~/lib/utils";
 import { requireUserMiddleware } from "~/middleware.server";
 
 export const middleware = [requireUserMiddleware];
@@ -71,7 +71,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   // Verify admin privileges
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { roles: { select: { name: true } } },
+    select: {
+      roles: { where: { scope: "platform" }, select: { name: true } },
+    },
   });
 
   const isAdmin = user?.roles.some((role) => role.name === "admin");
@@ -84,9 +86,16 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const search = url.searchParams.get("search") || "";
   const status = url.searchParams.get("status") || "all";
   const plan = url.searchParams.get("plan") || "all";
-  const sort = url.searchParams.get("sort") || "createdAt";
-  const order = url.searchParams.get("order") || "desc";
-  const page = Number(url.searchParams.get("page")) || 1;
+  const rawSort = url.searchParams.get("sort") || "createdAt";
+  const sort =
+    rawSort === "username" ||
+    rawSort === "email" ||
+    rawSort === "active" ||
+    rawSort === "createdAt"
+      ? rawSort
+      : "createdAt";
+  const order = url.searchParams.get("order") === "asc" ? "asc" : "desc";
+  const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
   const limit = 5;
   const skip = (page - 1) * limit;
 
@@ -160,27 +169,27 @@ export async function action({ request, context }: ActionFunctionArgs) {
   // Verify admin
   const adminUser = await prisma.user.findUnique({
     where: { id: userId },
-    select: { roles: { select: { name: true } } },
+    select: {
+      roles: { where: { scope: "platform" }, select: { name: true } },
+    },
   });
   const isAdmin = adminUser?.roles.some((role) => role.name === "admin");
   invariantResponse(isAdmin, "Unauthorized", { status: 401 });
 
   const formData = await request.formData();
   const intent = formData.get("intent");
+  const returnTo = getReferrerRoute(request, "/admin/dashboard");
 
   if (intent === "toggle-event-tracking") {
     const enabled = formData.get("enabled") === "true";
     await setEventTrackingEnabled(enabled);
-    return redirectWithToast(
-      request.headers.get("Referer") || "/admin/dashboard",
-      {
-        type: "success",
-        title: enabled ? "Event tracking enabled" : "Event tracking disabled",
-        description: enabled
-          ? "Product analytics events will be recorded."
-          : "trackEvent calls will no-op until re-enabled.",
-      }
-    );
+    return redirectWithToast(returnTo, {
+      type: "success",
+      title: enabled ? "Event tracking enabled" : "Event tracking disabled",
+      description: enabled
+        ? "Product analytics events will be recorded."
+        : "trackEvent calls will no-op until re-enabled.",
+    });
   }
 
   const targetUserId = formData.get("userId") as string;
@@ -188,6 +197,13 @@ export async function action({ request, context }: ActionFunctionArgs) {
   invariantResponse(targetUserId, "Unauthorized", { status: 401 });
 
   if (intent === "ban") {
+    if (targetUserId === userId) {
+      return redirectWithToast(returnTo, {
+        type: "error",
+        title: "Action blocked",
+        description: "You cannot ban your own account.",
+      });
+    }
     // 1. Set user as inactive
     await prisma.user.update({
       where: { id: targetUserId },
@@ -203,14 +219,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
       await cancelSubscription(subscription.id);
     }
 
-    return redirectWithToast(
-      request.headers.get("Referer") || "/admin/dashboard",
-      {
-        type: "success",
-        title: "User Banned",
-        description: "User has been deactivated and subscription cancelled.",
-      }
-    );
+    return redirectWithToast(returnTo, {
+      type: "success",
+      title: "User Banned",
+      description: "User has been deactivated and subscription cancelled.",
+    });
   }
 
   if (intent === "unban") {
@@ -219,17 +232,14 @@ export async function action({ request, context }: ActionFunctionArgs) {
       data: { active: true },
     });
 
-    return redirectWithToast(
-      request.headers.get("Referer") || "/admin/dashboard",
-      {
-        type: "success",
-        title: "User Unbanned",
-        description: "User has been reactivated.",
-      }
-    );
+    return redirectWithToast(returnTo, {
+      type: "success",
+      title: "User Unbanned",
+      description: "User has been reactivated.",
+    });
   }
 
-  return redirect(request.headers.get("Referer") || "/admin/dashboard");
+  return redirect(returnTo);
 }
 
 export type UserData = User & {

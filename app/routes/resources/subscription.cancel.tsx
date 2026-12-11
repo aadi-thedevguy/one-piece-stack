@@ -4,17 +4,22 @@ import { requireUserId } from "~/lib/auth/auth.server";
 import { prisma } from "~/lib/db.server";
 import { cancelSubscription } from "~/lib/payment.server";
 import { redirectWithToast } from "~/lib/toast.server";
+import { getReferrerRoute } from "~/lib/utils";
 
 export async function action({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   const formData = await request.formData();
   const targetUserId = (formData.get("userId") as string) || userId;
 
+  const returnTo = getReferrerRoute(request);
+
   // Check permissions if cancelling for another user
   if (targetUserId !== userId) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { roles: { select: { name: true } } },
+      select: {
+        roles: { where: { scope: "platform" }, select: { name: true } },
+      },
     });
     const isAdmin = user?.roles.some((role) => role.name === "admin");
     invariantResponse(isAdmin, "Forbidden", { status: 403 });
@@ -25,7 +30,7 @@ export async function action({ request }: ActionFunctionArgs) {
   });
 
   if (!subscription) {
-    return redirectWithToast(request.headers.get("Referer") || "/", {
+    return redirectWithToast(returnTo, {
       type: "error",
       title: "Error",
       description: "No active subscription found.",
@@ -43,7 +48,7 @@ export async function action({ request }: ActionFunctionArgs) {
   // Call payment provider
   await cancelSubscription(subscription.id);
 
-  return redirectWithToast(request.headers.get("Referer") || "/", {
+  return redirectWithToast(returnTo, {
     type: "success",
     title: "Success",
     description: "Subscription cancellation initiated.",

@@ -15,7 +15,7 @@ export async function resolveSupportEmail(): Promise<string> {
   }
 
   const admin = await prisma.user.findFirst({
-    where: { roles: { some: { name: "admin" } } },
+    where: { roles: { some: { name: "admin", scope: "platform" } } },
     select: { email: true },
     orderBy: { createdAt: "asc" },
   });

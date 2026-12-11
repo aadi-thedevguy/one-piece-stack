@@ -2,6 +2,7 @@ import { type ClassValue, clsx } from "clsx";
 import { defaultGetSrc, type GetSrcArgs } from "openimg/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFormAction, useNavigation, useRouteLoaderData } from "react-router";
+import { safeRedirect } from "remix-utils/safe-redirect";
 import { useSpinDelay } from "spin-delay";
 import { twMerge } from "tailwind-merge";
 import { placeholderAvatar } from "~/constants/keys";
@@ -135,18 +136,25 @@ export function getDomainUrl(request: Request) {
   return `${protocol}://${host}`;
 }
 
-export function getReferrerRoute(request: Request) {
-  // spelling errors and whatever makes this annoyingly inconsistent
-  // in my own testing, `referer` returned the right value, but 🤷‍♂️
+export function getReferrerRoute(request: Request, fallback = "/") {
   const referrer =
     request.headers.get("referer") ??
     request.headers.get("referrer") ??
     request.referrer;
-  const domain = getDomainUrl(request);
-  if (referrer?.startsWith(domain)) {
-    return referrer.slice(domain.length);
+  if (!referrer) return fallback;
+  try {
+    const domainUrl = new URL(getDomainUrl(request));
+    const referrerUrl = new URL(referrer, domainUrl);
+    if (referrerUrl.origin !== domainUrl.origin) {
+      return fallback;
+    }
+    return safeRedirect(
+      `${referrerUrl.pathname}${referrerUrl.search}`,
+      fallback
+    );
+  } catch {
+    return fallback;
   }
-  return "/";
 }
 
 /**
