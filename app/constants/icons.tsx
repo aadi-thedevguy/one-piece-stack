@@ -2,7 +2,8 @@ import type { LucideProps } from "lucide-react";
 
 export const SpiralArrowIcon = () => (
   <svg
-    className="h-12 w-12 fill-base-content/80"
+    aria-hidden="true"
+    className="h-12 w-12 shrink-0 fill-muted-foreground"
     viewBox="0 0 130 130"
     xmlns="http://www.w3.org/2000/svg"
   >

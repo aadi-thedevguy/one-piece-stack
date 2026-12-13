@@ -67,5 +67,5 @@ OrganisationInviteEmail.PreviewProps = {
   inviterName: "Aditya",
   inviteUrl: "https://example.com/invites/sample-token",
   organisationName: "One Piece Demo Org",
-  roleName: "org-admin",
+  roleName: "member",
 } satisfies OrganisationInviteEmailProps;

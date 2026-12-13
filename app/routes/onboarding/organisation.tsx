@@ -2,79 +2,96 @@ import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Building2, UserPlus } from "lucide-react";
-import { data, Form, Link } from "react-router";
+import { data, Form, redirect } from "react-router";
 import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
-import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
-import { Button } from "~/components/ui/button";
+import { trackEvent } from "~/lib/analytics.server";
 import { requireUserId } from "~/lib/auth/auth.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import {
   createOrganisationWithOwner,
+  findActivePendingInviteForEmail,
   slugifyOrganisationName,
 } from "~/lib/organisation.server";
 import { redirectWithToast } from "~/lib/toast.server";
 import { useIsPending } from "~/lib/utils";
-import { EmailSchema } from "~/lib/validations/user-validation";
-import { requireUserMiddleware } from "~/middleware.server";
+import {
+  CreateOrganisationSchema,
+  ORG_SLUG_REGEX,
+} from "~/lib/validations/organisation-validation";
+import {
+  requireActivePlanMiddleware,
+  requireUserMiddleware,
+} from "~/middleware.server";
 import type { Route } from "./+types/organisation";
 
 export const handle: SEOHandle = {
   getSitemapEntries: () => null,
 };
 
-export const middleware = [requireUserMiddleware];
-
-const ORG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-const CreateOrganisationSchema = z.object({
-  intent: z.literal("create"),
-  name: z
-    .string({ message: "Organisation name is required" })
-    .trim()
-    .min(2, { message: "Name is too short" })
-    .max(80, { message: "Name is too long" }),
-  // Blank input is "" from the form; treat it like missing so we can derive from name.
-  slug: z
-    .union([
-      z.literal(""),
-      z
-        .string()
-        .trim()
-        .min(2, { message: "Slug is too short" })
-        .max(48, { message: "Slug is too long" })
-        .regex(ORG_SLUG_REGEX, {
-          message: "Use lowercase letters, numbers, and hyphens",
-        }),
-    ])
-    .optional(),
-  supportEmail: EmailSchema.optional().or(z.literal("")),
-});
+export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
 
 export async function loader({ request }: Route.LoaderArgs) {
   const userId = await requireUserId(request);
-  const memberships = await prisma.organisationMember.findMany({
-    where: { userId },
-    select: {
-      id: true,
-      role: { select: { name: true } },
-      organisation: {
-        select: { id: true, name: true, slug: true },
-      },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+  const [membership, user] = await Promise.all([
+    prisma.organisationMember.findUnique({
+      where: { userId },
+      select: { organisation: { select: { slug: true } } },
+    }),
+    prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true },
+    }),
+  ]);
 
-  return data({ memberships });
+  if (membership) {
+    throw redirect(`/organisation/${membership.organisation.slug}/dashboard`);
+  }
+
+  const pendingInvite = await findActivePendingInviteForEmail(user.email);
+  if (pendingInvite) {
+    throw redirect(`/invites/${pendingInvite.token}`);
+  }
+
+  return data({});
 }
 
 export async function action({ request }: Route.ActionArgs) {
   const userId = await requireUserId(request);
   const formData = await request.formData();
   await validateCSRF(formData, request.headers);
+
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { email: true },
+  });
+
+  const [existingMembership, pendingInvite] = await Promise.all([
+    prisma.organisationMember.findUnique({
+      where: { userId },
+      select: { organisation: { select: { slug: true } } },
+    }),
+    findActivePendingInviteForEmail(user.email),
+  ]);
+
+  if (existingMembership) {
+    return redirect(
+      `/organisation/${existingMembership.organisation.slug}/dashboard`
+    );
+  }
+
+  if (pendingInvite) {
+    return redirectWithToast(`/invites/${pendingInvite.token}`, {
+      type: "error",
+      title: "Pending invitation found",
+      description:
+        "Invited users must join their invited organisation instead of creating a personal one.",
+    });
+  }
+
   const submission = await parseWithZod(formData, {
     schema: CreateOrganisationSchema.superRefine(async (value, ctx) => {
       const slug =
@@ -127,6 +144,12 @@ export async function action({ request }: Route.ActionArgs) {
     });
   } catch (error) {
     if (
+      error instanceof Error &&
+      error.message === "USER_ALREADY_HAS_ORGANISATION"
+    ) {
+      return redirect("/organisation");
+    }
+    if (
       typeof error === "object" &&
       error !== null &&
       "code" in error &&
@@ -144,25 +167,25 @@ export async function action({ request }: Route.ActionArgs) {
     throw error;
   }
 
-  // Prefer the newly created workspace as the user's primary organisation.
-  await prisma.user.update({
-    where: { id: userId },
-    data: { organisationId: organisation.id },
+  await trackEvent({
+    type: "organisation.created",
+    userId,
+    organisationId: organisation.id,
+    userRole: "owner",
   });
 
   return redirectWithToast(`/organisation/${organisation.slug}/dashboard`, {
     type: "success",
     title: "Organisation created",
-    description: `${organisation.name} is ready. Invite your team when you are.`,
+    description: `${organisation.name} is ready on a 15-day Free Trial (3 seats).`,
   });
 }
 
 export const meta: Route.MetaFunction = () => [
-  { title: "Organisation Onboarding | One Piece App" },
+  { title: "Create Organisation | One Piece App" },
 ];
 
 export default function OrganisationOnboardingRoute({
-  loaderData,
   actionData,
 }: Route.ComponentProps) {
   const isPending = useIsPending();
@@ -190,68 +213,31 @@ export default function OrganisationOnboardingRoute({
           <span>Organisation onboarding</span>
         </div>
         <h1 className="font-bold text-3xl tracking-tight">
-          Organisations ready day one
+          Set up your organisation
         </h1>
         <p className="text-muted-foreground">
-          Create a workspace, invite teammates, and manage Owner / Admin /
-          Member roles without inventing tenancy from scratch.
+          Each user belongs to a single organisation. New workspaces start on a
+          15-day Free Trial with 3 seats.
         </p>
       </div>
 
-      {loaderData.memberships.length > 0 ? (
-        <section className="mb-12 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-semibold text-xl">Your organisations</h2>
-            <span className="text-muted-foreground text-sm">
-              {loaderData.memberships.length} workspace
-              {loaderData.memberships.length === 1 ? "" : "s"}
-            </span>
-          </div>
-          <ul className="divide-y rounded-lg border">
-            {loaderData.memberships.map((membership) => (
-              <li
-                className="flex items-center justify-between gap-4 px-4 py-4"
-                key={membership.id}
-              >
-                <div className="space-y-1">
-                  <p className="font-medium">{membership.organisation.name}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-muted-foreground text-sm">
-                      {membership.organisation.slug}
-                    </span>
-                    <OrganisationRoleBadge roleName={membership.role.name} />
-                  </div>
-                </div>
-                <Button asChild>
-                  <Link
-                    to={`/organisation/${membership.organisation.slug}/dashboard`}
-                  >
-                    Open
-                  </Link>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <section className="mb-10 rounded-lg border border-dashed p-5 text-muted-foreground text-sm">
-          <p className="flex items-center gap-2 font-medium text-foreground">
-            <UserPlus className="h-4 w-4" />
-            Have an invite?
-          </p>
-          <p className="mt-1">
-            Open the invite link from your email to join an existing
-            organisation as Admin or Member.
-          </p>
-        </section>
-      )}
+      <section className="mb-10 rounded-lg border border-dashed p-5 text-muted-foreground text-sm">
+        <p className="flex items-center gap-2 font-medium text-foreground">
+          <UserPlus className="h-4 w-4" />
+          Have an invite?
+        </p>
+        <p className="mt-1">
+          Open the invite link from your email to join your organisation.
+          Invited users cannot create a separate personal workspace.
+        </p>
+      </section>
 
       <section className="space-y-6 rounded-lg border bg-muted/30 p-6">
         <div>
           <h2 className="font-semibold text-xl">Create organisation</h2>
           <p className="mt-1 text-muted-foreground text-sm">
-            You become the Owner automatically, with Admin and Member roles
-            ready for invites.
+            You become the single Owner automatically with custom roles and a
+            15-day Free Trial (3 seats).
           </p>
         </div>
         <Form method="POST" {...getFormProps(form)} className="space-y-2">

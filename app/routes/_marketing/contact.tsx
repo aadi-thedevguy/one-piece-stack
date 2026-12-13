@@ -6,6 +6,8 @@ import {
 } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
+import { ArrowLeftIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { data, Form, Link } from "react-router";
 import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { HoneypotInputs } from "remix-utils/honeypot/react";
@@ -19,7 +21,7 @@ import { validateCSRF } from "~/lib/csrf.server.js";
 import { sendEmail } from "~/lib/email.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
 import { resolveSupportEmail } from "~/lib/support-email.server";
-import { redirectWithToast } from "~/lib/toast.server";
+import { createToastHeaders } from "~/lib/toast.server";
 import { cn, useIsPending } from "~/lib/utils";
 import { EmailSchema, NameSchema } from "~/lib/validations/user-validation";
 import type { Route } from "./+types/contact.ts";
@@ -66,11 +68,19 @@ export async function action({ request }: Route.ActionArgs) {
   });
 
   if (response.status === "success") {
-    return redirectWithToast("/contact", {
-      type: "success",
-      title: "Message sent",
-      description: "Thanks for reaching out. We'll get back to you soon.",
-    });
+    return data(
+      {
+        result: submission.reply({ resetForm: true }),
+        resetKey: Date.now(),
+      },
+      {
+        headers: await createToastHeaders({
+          type: "success",
+          title: "Message sent",
+          description: "Thanks for reaching out. We'll get back to you soon.",
+        }),
+      }
+    );
   }
 
   return data(
@@ -93,20 +103,28 @@ export const meta: Route.MetaFunction = () => [
 
 export default function ContactRoute({ actionData }: Route.ComponentProps) {
   const isPending = useIsPending();
+  const formRef = useRef<HTMLFormElement>(null);
   const [form, fields] = useForm({
     id: "contact-form",
     constraint: getZodConstraint(ContactFormSchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: ContactFormSchema });
     },
     shouldRevalidate: "onBlur",
   });
 
+  useEffect(() => {
+    if (actionData && "resetKey" in actionData && actionData.resetKey) {
+      formRef.current?.reset();
+    }
+  }, [actionData]);
+
   return (
     <main className="flex-1 grow">
       <Link className={cn(buttonVariants({ variant: "link" }), "mt-6")} to="/">
-        Go Back
+        <ArrowLeftIcon className="size-4" />
+        <span>Go Back</span>
       </Link>
       <div className="container pt-8 pb-32">
         <div className="mx-auto max-w-lg text-center">
@@ -117,7 +135,7 @@ export default function ContactRoute({ actionData }: Route.ComponentProps) {
           </p>
         </div>
         <div className="mx-auto mt-16 min-w-full max-w-sm sm:min-w-92">
-          <Form method="POST" {...getFormProps(form)}>
+          <Form method="POST" ref={formRef} {...getFormProps(form)}>
             <AuthenticityTokenInput />
             <HoneypotInputs />
             <Field

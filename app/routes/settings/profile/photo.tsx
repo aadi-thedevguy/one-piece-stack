@@ -7,12 +7,14 @@ import { AvatarIcon } from "@radix-ui/react-icons";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { data, Form, redirect, useNavigation } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { ErrorList } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
 import { Button } from "~/components/ui/button";
 import { adminPlaceholderAvatar, placeholderAvatar } from "~/constants/keys";
 import { userIdContext } from "~/context";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { deleteProfileImage, uploadProfileImage } from "~/lib/upload.server";
 import { getUserImgSrc, useDoubleCheck, useIsPending } from "~/lib/utils";
@@ -53,6 +55,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
 
   const formData = await parseFormData(request, { maxFileSize: MAX_SIZE });
+  await validateCSRF(formData, request.headers);
   const submission = await parseWithZod(formData, {
     schema: PhotoFormSchema.transform(async (data) => {
       if (data.intent === "delete") return { intent: "delete" };
@@ -146,7 +149,9 @@ export default function PhotoRoute({
 
   const [newImageSrc, setNewImageSrc] = useState<string | null>(null);
 
-  const isAdmin = loaderData.user.roles.some((role) => role.name === "admin");
+  const isAdmin = loaderData.user.roles.some(
+    (role) => role.name === "superadmin"
+  );
 
   return (
     <div>
@@ -157,6 +162,7 @@ export default function PhotoRoute({
         onReset={() => setNewImageSrc(null)}
         {...getFormProps(form)}
       >
+        <AuthenticityTokenInput />
         <img
           alt={loaderData.user?.name ?? loaderData.user?.username}
           className="size-52 rounded-full object-cover"

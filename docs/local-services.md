@@ -101,8 +101,8 @@ Set both only when you want those services active.
 
 ## Scripts
 
-| Script            | Purpose                                                         |
-| ----------------- | --------------------------------------------------------------- |
-| `pnpm dev:offline`| `docker compose up -d postgres redis garage mailtrap-local`     |
-| `pnpm dev:inngest`| Inngest Dev Server CLI                                          |
-| `pnpm email:dev`  | React Email preview (separate from Mailtrap Local SMTP)         |
+| Script             | Purpose                                                                 |
+| ------------------ | ----------------------------------------------------------------------- |
+| `pnpm dev:offline` | `docker compose up -d postgres redis garage mailtrap-local` (essential) |
+| `pnpm dev:inngest` | Inngest Dev Server CLI (essential for emails / background jobs)         |
+| `pnpm email:dev`   | React Email preview on `:5000` (optional; separate from Mailtrap SMTP)  |

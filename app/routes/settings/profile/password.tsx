@@ -4,16 +4,18 @@ import { invariantResponse } from "@epic-web/invariant";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { MoreHorizontal } from "lucide-react";
 import { data, Form, Link, redirect } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
-import { Button } from "~/components/ui/button";
+import { buttonVariants } from "~/components/ui/button";
 import { userIdContext } from "~/context";
 import {
   checkIsCommonPassword,
   getPasswordHash,
   verifyUserPassword,
 } from "~/lib/auth/auth.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { redirectWithToast } from "~/lib/toast.server";
 import { useIsPending } from "~/lib/utils";
@@ -70,6 +72,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   await requirePassword(userId);
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const submission = await parseWithZod(formData, {
     async: true,
     schema: ChangePasswordForm.superRefine(
@@ -143,7 +146,7 @@ export default function ChangePasswordRoute({
     id: "password-change-form",
     constraint: getZodConstraint(ChangePasswordForm),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: ChangePasswordForm });
     },
     shouldRevalidate: "onBlur",
@@ -151,6 +154,7 @@ export default function ChangePasswordRoute({
 
   return (
     <Form method="POST" {...getFormProps(form)} className="mx-auto max-w-md">
+      <AuthenticityTokenInput />
       <Field
         errors={fields.currentPassword.errors}
         inputProps={{
@@ -179,9 +183,9 @@ export default function ChangePasswordRoute({
       />
       <ErrorList errors={form.errors} id={form.errorId} />
       <div className="grid w-full grid-cols-2 gap-6">
-        <Button asChild variant="secondary">
-          <Link to="..">Cancel</Link>
-        </Button>
+        <Link className={buttonVariants({ variant: "secondary" })} to="..">
+          Cancel
+        </Link>
         <StatusButton
           status={isPending ? "pending" : (form.status ?? "idle")}
           type="submit"

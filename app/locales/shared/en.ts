@@ -9,8 +9,6 @@ export const sharedEn = {
   "footer.quickLinks": "Quick Links",
   "footer.legal": "Legal",
   "footer.socials": "Socials",
-  "footer.contact": "Contact",
-  "footer.contactUs": "Contact Us",
   "footer.rights": "All rights reserved",
   "footer.home": "Home",
   "footer.pricing": "Pricing",
@@ -22,5 +20,3 @@ export const sharedEn = {
   "locale.fr": "Français",
   "locale.es": "Español",
 } as const;
-
-export default sharedEn;

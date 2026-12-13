@@ -13,7 +13,7 @@ class SentryExampleFrontendError extends Error {
 export const meta = () => [{ title: "sentry-example-page" }];
 
 export async function loader({ request }: Route.LoaderArgs) {
-  await requireUserWithRole(request, "admin");
+  await requireUserWithRole(request, "superadmin");
 }
 
 export default function ExamplePage() {

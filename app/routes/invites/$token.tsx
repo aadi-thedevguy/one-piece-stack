@@ -3,8 +3,10 @@ import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Form, Link } from "react-router";
 import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
-import { Button } from "~/components/ui/button";
+import { Button, buttonVariants } from "~/components/ui/button";
+import { trackEvent } from "~/lib/analytics.server";
 import { requireUserId } from "~/lib/auth/auth.server";
+import { getOrganisationBillingStateByOrgId } from "~/lib/billing.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { formatOrgRoleLabel } from "~/lib/organisation";
@@ -54,14 +56,19 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const emailMatches = user.email.toLowerCase() === invite.email.toLowerCase();
 
   const existingMembership = await prisma.organisationMember.findUnique({
-    where: {
-      userId_organisationId: {
-        userId,
-        organisationId: invite.organisation.id,
-      },
+    where: { userId },
+    select: {
+      id: true,
+      organisationId: true,
+      organisation: { select: { name: true, slug: true } },
     },
-    select: { id: true },
   });
+
+  const alreadyMemberOfInvitedOrg =
+    existingMembership?.organisationId === invite.organisation.id;
+  const belongsToOtherOrg = Boolean(
+    existingMembership && !alreadyMemberOfInvitedOrg
+  );
 
   return {
     invite,
@@ -69,7 +76,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     isExpired,
     isPending,
     emailMatches,
-    alreadyMember: Boolean(existingMembership),
+    alreadyMember: alreadyMemberOfInvitedOrg,
+    belongsToOtherOrg,
+    otherOrganisation: belongsToOtherOrg
+      ? (existingMembership?.organisation ?? null)
+      : null,
   };
 }
 
@@ -88,6 +99,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       status: true,
       expiresAt: true,
       roleId: true,
+      role: { select: { name: true } },
       organisation: { select: { id: true, slug: true, name: true } },
     },
   });
@@ -109,7 +121,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirectWithToast(`/invites/${token}`, {
       type: "error",
       title: "Invite expired",
-      description: "Ask an organisation admin to send a new invite.",
+      description: "Ask your organisation Owner to send a new invite.",
     });
   }
 
@@ -126,8 +138,32 @@ export async function action({ request, params }: Route.ActionArgs) {
     });
   }
 
+  const billingState = await getOrganisationBillingStateByOrgId(
+    invite.organisation.id
+  );
+  if (billingState?.isExpired) {
+    return redirectWithToast(`/invites/${token}`, {
+      type: "error",
+      title: "Organisation trial expired",
+      description:
+        "This organisation must upgrade to a paid plan before adding new members.",
+    });
+  }
+
   try {
     await prisma.$transaction(async (tx) => {
+      const existingMembership = await tx.organisationMember.findUnique({
+        where: { userId },
+        select: { organisationId: true },
+      });
+
+      if (
+        existingMembership &&
+        existingMembership.organisationId !== invite.organisation.id
+      ) {
+        throw new Error("ALREADY_IN_ANOTHER_ORG");
+      }
+
       const accepted = await tx.organisationInvite.updateMany({
         where: {
           id: invite.id,
@@ -141,30 +177,30 @@ export async function action({ request, params }: Route.ActionArgs) {
         throw new Error("INVITE_NOT_PENDING");
       }
 
-      // Never overwrite an existing member's role (including owner) on accept.
-      await tx.organisationMember.upsert({
-        where: {
-          userId_organisationId: {
+      if (!existingMembership) {
+        await tx.organisationMember.create({
+          data: {
             userId,
             organisationId: invite.organisation.id,
+            roleId: invite.roleId,
           },
-        },
-        create: {
-          userId,
-          organisationId: invite.organisation.id,
-          roleId: invite.roleId,
-        },
-        update: {},
-      });
-
-      if (!user.organisationId) {
-        await tx.user.update({
-          where: { id: userId },
-          data: { organisationId: invite.organisation.id },
         });
       }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { organisationId: invite.organisation.id },
+      });
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "ALREADY_IN_ANOTHER_ORG") {
+      return redirectWithToast(`/invites/${token}`, {
+        type: "error",
+        title: "Single organisation limit",
+        description:
+          "This account already belongs to another organisation. Sign up with a separate email if needed.",
+      });
+    }
     if (error instanceof Error && error.message === "INVITE_NOT_PENDING") {
       return redirectWithToast(`/invites/${token}`, {
         type: "error",
@@ -174,6 +210,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     throw error;
   }
+
+  await trackEvent({
+    type: "organisation.invite.accepted",
+    userId,
+    organisationId: invite.organisation.id,
+    userRole: invite.role.name,
+  });
 
   return redirectWithToast(
     `/organisation/${invite.organisation.slug}/dashboard`,
@@ -203,9 +246,16 @@ export default function AcceptOrganisationInviteRoute({
     isPending,
     emailMatches,
     alreadyMember,
+    belongsToOtherOrg,
+    otherOrganisation,
   } = loaderData;
 
-  const canAccept = isPending && !isExpired && emailMatches && !alreadyMember;
+  const canAccept =
+    isPending &&
+    !isExpired &&
+    emailMatches &&
+    !alreadyMember &&
+    !belongsToOtherOrg;
 
   return (
     <div className="container mx-auto max-w-xl py-16">
@@ -236,11 +286,26 @@ export default function AcceptOrganisationInviteRoute({
         </dl>
 
         {alreadyMember ? (
-          <Button asChild>
-            <Link to={`/organisation/${invite.organisation.slug}/dashboard`}>
-              Open organisation
-            </Link>
-          </Button>
+          <Link
+            className={buttonVariants()}
+            to={`/organisation/${invite.organisation.slug}/dashboard`}
+          >
+            Open organisation
+          </Link>
+        ) : null}
+
+        {belongsToOtherOrg ? (
+          <div className="space-y-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm">
+            <p className="font-medium text-destructive">
+              Your account is already linked to{" "}
+              {otherOrganisation?.name ?? "another organisation"}.
+            </p>
+            <p className="text-muted-foreground">
+              Each user can only belong to a single organisation. Ask your admin
+              to invite an unused email address if you want to join with a new
+              account.
+            </p>
+          </div>
         ) : null}
 
         {canAccept ? (
@@ -260,7 +325,7 @@ export default function AcceptOrganisationInviteRoute({
 
         {isExpired ? (
           <p className="text-destructive text-sm">
-            This invite has expired. Ask an admin for a new one.
+            This invite has expired. Ask your Owner for a new one.
           </p>
         ) : null}
 
@@ -270,9 +335,12 @@ export default function AcceptOrganisationInviteRoute({
           </p>
         )}
 
-        <Button asChild variant="ghost">
-          <Link to="/onboarding/organisation">Back to organisations</Link>
-        </Button>
+        <Link
+          className={buttonVariants({ variant: "ghost" })}
+          to="/organisation"
+        >
+          My Organisation
+        </Link>
       </div>
     </div>
   );

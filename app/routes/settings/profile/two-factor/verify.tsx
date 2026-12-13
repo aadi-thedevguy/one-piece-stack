@@ -5,11 +5,13 @@ import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Check } from "lucide-react";
 import * as QRCode from "qrcode";
 import { data, Form, redirect, useNavigation } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { ErrorList, OTPField } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
 import { userIdContext } from "~/context";
 import { getTOTPAuthUri } from "~/lib/auth/totp.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { redirectWithToast } from "~/lib/toast.server";
 import { getDomainUrl, useIsPending } from "~/lib/utils";
@@ -77,6 +79,7 @@ export async function action({ context, request }: Route.ActionArgs) {
   const userId = context.get(userIdContext) as string;
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
 
   const submission = await parseWithZod(formData, {
     schema: () =>
@@ -147,7 +150,7 @@ export default function TwoFactorRoute({
     id: "verify-form",
     constraint: getZodConstraint(ActionSchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: ActionSchema });
     },
   });
@@ -182,6 +185,7 @@ export default function TwoFactorRoute({
         </p>
         <div className="flex w-full max-w-xs flex-col justify-center gap-4">
           <Form method="POST" {...getFormProps(form)} className="flex-1">
+            <AuthenticityTokenInput />
             <div className="flex items-center justify-center">
               <OTPField
                 errors={fields.code.errors}

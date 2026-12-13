@@ -2,14 +2,18 @@ import type { Price } from "prisma/generated/client";
 
 /**
  * Enumerates subscription plan names.
- * These are used as unique identifiers in both the database and Stripe dashboard.
+ * These are used as unique identifiers in both the database and Dodo Payments.
  */
 export const PLANS = {
+  FREE: "free",
   STARTER: "starter",
   PRO: "pro",
 } as const;
 
 export type Plan = (typeof PLANS)[keyof typeof PLANS];
+
+export const FREE_TRIAL_DAYS = 15;
+export const TRIAL_REMINDER_START_DAY = 13;
 
 /**
  * Enumerates billing intervals for subscription plans.
@@ -36,19 +40,41 @@ export type Currency = (typeof CURRENCIES)[keyof typeof CURRENCIES];
  * Defines the structure for each subscription plan.
  *
  * Note:
- * - Running the Prisma seed will create these plans in your Stripe Dashboard and populate the database.
- * - Each plan includes pricing details for each interval and currency.
- * - Plan IDs correspond to the Stripe plan IDs for easy identification.
- * - 'name' and 'description' fields are used in Stripe Checkout and client UI.
+ * - Running the Prisma seed will create paid plans in Dodo Payments and populate the database.
+ * - `maxSeats` controls organisation seat limits (`Free` = 3, `Starter` = 10, `Premium` = 20).
  */
 export const PRICING_PLANS = {
+  [PLANS.FREE]: {
+    id: PLANS.FREE,
+    isPopular: false,
+    name: "Free",
+    maxSeats: 3,
+    description: "15-day full platform trial for new organisations.",
+    features: [
+      "3 seats included",
+      "15-day free trial",
+      "Organisation roles & notes",
+      "Community support",
+    ],
+    prices: {
+      [INTERVALS.MONTH]: {
+        [CURRENCIES.USD]: 0,
+        [CURRENCIES.EUR]: 0,
+      },
+      [INTERVALS.YEAR]: {
+        [CURRENCIES.USD]: 0,
+        [CURRENCIES.EUR]: 0,
+      },
+    },
+  },
   [PLANS.STARTER]: {
     id: PLANS.STARTER,
     isPopular: false,
     name: "Starter",
-    description: "Best option for personal use & for your next project.",
+    maxSeats: 10,
+    description: "Best option for small teams & growing projects.",
     features: [
-      "10 users included",
+      "10 seats included",
       "2 GB of storage",
       "Help center access",
       "Email support",
@@ -67,9 +93,10 @@ export const PRICING_PLANS = {
   [PLANS.PRO]: {
     id: PLANS.PRO,
     name: "Premium",
-    description: "Best for large scale uses and extended rights.",
+    maxSeats: 20,
+    description: "Best for larger organisations and extended capacity.",
     features: [
-      "20 users included",
+      "20 seats included",
       "10 GB of storage",
       "24x7 hour support",
       "Unlimited email support",
@@ -107,6 +134,7 @@ type PricingPlan<T extends Plan = Plan> = {
   [key in T]: {
     id: string;
     name: string;
+    maxSeats: number;
     prices: PriceInterval;
     description: string;
     isPopular: boolean;

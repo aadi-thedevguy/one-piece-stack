@@ -132,7 +132,7 @@ model Permission {
 model Role {
   id             String  @id @default(cuid())
   name           String
-  /// "platform" for global roles (admin, user, superadmin); organisation.id for tenant roles.
+  /// "platform" for global roles (user, superadmin); organisation.id for tenant roles.
   scope          String  @default("platform")
   organisationId String?
   description    String  @default("")
@@ -215,16 +215,20 @@ model Passkey {
 
 // ...
 // Organisation Models — Tenant-scoped Role (scope = organisationId) reuses Role + Permission.
-// Subscriptions stay on User; org access is gated via the billing owner's plan when needed.
+// Each user belongs to at most one Organisation; org access expires after trialEndsAt unless owner has an active subscription.
 // ...
 
 model Organisation {
-  id           String  @id @default(cuid())
-  name         String
-  slug         String  @unique
-  supportEmail String?
-  /// Optional seat cap for future org billing. null = unlimited / not configured.
-  maxSeats     Int?
+  id                      String    @id @default(cuid())
+  name                    String
+  slug                    String    @unique
+  supportEmail            String?
+  /// Plan seat limit synced on creation/upgrade (Free = 3, Starter = 10, Premium = 20). null = unlimited.
+  maxSeats                Int?      @default(3)
+  /// 15-day free trial end timestamp from org creation.
+  trialEndsAt             DateTime?
+  /// Timestamp of last daily trial reminder sent to the owner (starting after day 13).
+  trialReminderLastSentAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -232,12 +236,13 @@ model Organisation {
   roles        Role[]
   members      OrganisationMember[]
   invites      OrganisationInvite[]
-  primaryUsers User[] @relation("UserPrimaryOrganisation")
+  primaryUsers User[]               @relation("UserPrimaryOrganisation")
+  events       Event[]
 }
 
 model OrganisationMember {
   id             String @id @default(cuid())
-  userId         String
+  userId         String @unique
   organisationId String
   roleId         String
 
@@ -250,7 +255,6 @@ model OrganisationMember {
 
   @@unique([userId, organisationId])
   @@index([organisationId])
-  @@index([userId])
   @@index([roleId])
 }
 
@@ -291,6 +295,7 @@ model Plan {
   planID      String     @unique // Managed by your Payment Provider - (Plan ID)
   name        String     @unique
   description String?
+  maxSeats    Int        @default(3)
   active      Boolean?   @default(true)
   isPopular   Boolean?   @default(false)
   features    PlanFeatures[]
@@ -343,21 +348,25 @@ model Subscription {
   price               Price   @relation(fields: [priceId], references: [id], onDelete: Cascade)
 }
 
-// Platform product analytics events (optional organisationId for future org RBAC).
+// Platform product analytics events enriched with actor role and organisation.
 model Event {
   id             String   @id @default(cuid())
   type           String
   userId         String?
+  userRole       String?
   organisationId String?
   metadata       Json?
   createdAt      DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
 
   @@index([type, createdAt])
   @@index([userId])
+  @@index([userRole])
   @@index([createdAt])
   @@index([organisationId])
+  @@index([organisationId, createdAt])
 }
 
 // Singleton-style app configuration (id defaults to "app").

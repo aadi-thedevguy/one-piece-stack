@@ -12,7 +12,8 @@ import {
   redirect,
   useSearchParams,
 } from "react-router";
-// import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { safeRedirect } from "remix-utils/safe-redirect";
 import { z } from "zod";
 import { CheckboxField, ErrorList, Field } from "~/components/layout/forms";
@@ -27,8 +28,9 @@ import {
 import { signupWithConnection } from "~/lib/auth/auth.server";
 import { authSessionStorage } from "~/lib/auth/session.server";
 import { verifySessionStorage } from "~/lib/auth/verification.server";
-// import { validateCSRF } from "~/lib/csrf.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
+import { checkHoneypot } from "~/lib/honeypot.server";
 import { redirectWithToast } from "~/lib/toast.server";
 import { useIsPending } from "~/lib/utils";
 import { ProviderNameSchema } from "~/lib/validations/index.js";
@@ -90,7 +92,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   const verifySession = await verifySessionStorage.getSession(
     request.headers.get("cookie")
   );
-  // await validateCSRF(formData, request.headers);
+  await validateCSRF(formData, request.headers);
+  checkHoneypot(formData);
   const submission = await parseWithZod(formData, {
     schema: SignupFormSchema.superRefine(async (data, ctx) => {
       const existingUser = await prisma.user.findUnique({
@@ -142,8 +145,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     await verifySessionStorage.destroySession(verifySession)
   );
 
+  const targetRedirect =
+    session.pendingInviteToken && !redirectTo?.startsWith("/invites/")
+      ? `/invites/${session.pendingInviteToken}`
+      : safeRedirect(redirectTo);
+
   return redirectWithToast(
-    safeRedirect(redirectTo),
+    targetRedirect,
     { title: "Welcome", description: "Thanks for signing up!" },
     { headers }
   );
@@ -186,7 +194,8 @@ export default function OnboardingProviderRoute({
           method="POST"
           {...getFormProps(form)}
         >
-          {/* <AuthenticityTokenInput /> */}
+          <AuthenticityTokenInput />
+          <HoneypotInputs />
           {fields.imageUrl.initialValue ? (
             <div className="mb-4 flex flex-col items-center justify-center gap-4">
               <img

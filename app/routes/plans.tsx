@@ -9,29 +9,56 @@ import {
   useLoaderData,
 } from "react-router";
 import { CheckoutButton } from "~/components/checkout-button";
-import { Button } from "~/components/ui/button";
+import { Button, buttonVariants } from "~/components/ui/button";
 import { Label } from "~/components/ui/label";
 import { Switch } from "~/components/ui/switch";
-import { CURRENCIES, INTERVALS, type Interval } from "~/constants/index";
+import { CURRENCIES, INTERVALS, type Interval, PLANS } from "~/constants/index";
 import { getUserId } from "~/lib/auth/auth.server";
+import { getOrganisationBillingStateForUser } from "~/lib/billing.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
+import { checkHoneypot } from "~/lib/honeypot.server";
 import { getDefaultCurrency } from "~/lib/locales";
+import { ORG_ROLE_OWNER } from "~/lib/organisation";
 import { dodoClient } from "~/lib/payment.server";
+import { redirectWithToast } from "~/lib/toast.server";
 import { cn } from "~/lib/utils";
+import type { Route } from "./+types/plans";
 
 export async function action({ request }: ActionFunctionArgs) {
+  const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
+  checkHoneypot(formData);
+
   const userId = await getUserId(request);
   if (!userId) {
     return redirect("/login?redirectTo=/plans");
   }
-  const formData = await request.formData();
   const planSlug = formData.get("planId") as string;
   const interval = formData.get("interval") as string;
 
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { email: true, name: true, id: true },
+    select: {
+      email: true,
+      name: true,
+      id: true,
+      organisationMemberships: {
+        take: 1,
+        select: { role: { select: { name: true } } },
+      },
+    },
   });
+
+  const membership = user.organisationMemberships[0];
+  if (membership && membership.role.name !== ORG_ROLE_OWNER) {
+    return redirectWithToast("/plans", {
+      type: "error",
+      title: "Owner required",
+      description:
+        "Only your organisation's Owner can purchase or change a workspace plan.",
+    });
+  }
 
   const defaultCurrency = getDefaultCurrency(request);
 
@@ -85,48 +112,73 @@ export async function action({ request }: ActionFunctionArgs) {
 export async function loader({ request }: LoaderFunctionArgs) {
   const userId = await getUserId(request);
   const plans = await prisma.plan.findMany({
+    where: {
+      planID: { not: PLANS.FREE },
+    },
     include: {
       prices: true,
       features: true,
     },
     orderBy: {
-      prices: {
-        _count: "asc",
-      },
+      maxSeats: "asc",
     },
   });
 
   const defaultCurrency = getDefaultCurrency(request);
+  const url = new URL(request.url);
+  const trialExpiredParam = url.searchParams.get("trialExpired") === "1";
 
   if (!userId) {
     return data({
       user: null,
-      subscription: null,
+      billingState: null,
+      isOrgOwner: true,
+      trialExpiredParam,
       defaultCurrency,
       plans,
     });
   }
-  const user = await prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: {
-      subscription: {
-        include: {
-          plan: true,
-          price: true,
+  const [user, billingState] = await Promise.all([
+    prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        organisationMemberships: {
+          take: 1,
+          select: { role: { select: { name: true } } },
+        },
+        subscription: {
+          include: {
+            plan: true,
+            price: true,
+          },
         },
       },
-    },
-  });
+    }),
+    getOrganisationBillingStateForUser(userId),
+  ]);
+
+  const roleName = user.organisationMemberships[0]?.role.name ?? null;
+  const isOrgOwner = roleName === null || roleName === ORG_ROLE_OWNER;
 
   return data({
     user,
+    billingState,
+    isOrgOwner,
+    trialExpiredParam,
     defaultCurrency,
     plans,
   });
 }
 
 export default function Plans() {
-  const { user, defaultCurrency, plans } = useLoaderData<typeof loader>();
+  const {
+    user,
+    billingState,
+    isOrgOwner,
+    trialExpiredParam,
+    defaultCurrency,
+    plans,
+  } = useLoaderData<typeof loader>();
   const [planInterval, setPlanInterval] = useState<Interval | string>(
     user?.subscription?.interval || INTERVALS.MONTH
   );
@@ -134,6 +186,30 @@ export default function Plans() {
   return (
     <section>
       <div className="mx-auto max-w-(--breakpoint-xl) px-4 py-8 lg:px-6 lg:py-16">
+        {(trialExpiredParam || billingState?.isExpired) && (
+          <div className="mx-auto mb-8 max-w-2xl rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-center text-sm">
+            <p className="font-semibold text-destructive">
+              Your organisation&apos;s 15-day free trial has expired.
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              {isOrgOwner
+                ? "Choose Starter (10 seats) or Premium (20 seats) below to restore access for you and your team."
+                : "Ask your organisation's Owner to subscribe to a paid plan to restore workspace access."}
+            </p>
+          </div>
+        )}
+
+        {billingState?.isTrial && (
+          <div className="mx-auto mb-8 max-w-2xl rounded-lg border border-border bg-muted/40 p-4 text-center text-sm">
+            <p className="font-medium">
+              {billingState.organisationName} is on the 15-day Free Trial (
+              {billingState.daysRemaining} day
+              {billingState.daysRemaining === 1 ? "" : "s"} remaining ·{" "}
+              {billingState.maxSeats} seats).
+            </p>
+          </div>
+        )}
+
         <div className="mx-auto mb-8 max-w-(--breakpoint-md) text-center lg:mb-12">
           <h2 className="mb-4 font-extrabold text-4xl tracking-tight">
             Designed for business teams like yours
@@ -159,86 +235,147 @@ export default function Plans() {
           </div>
         </div>
         <div className="flex flex-wrap justify-center gap-6 space-y-8 lg:space-y-0">
-          {plans.map((plan) => {
-            const price = plan.prices.find(
-              (p) =>
-                p.interval === planInterval && p.currency === defaultCurrency
-            );
-            const priceAmount = price ? price.amount / 100 : 0;
-            const isActive =
-              user?.subscription?.planId === plan.id &&
-              user?.subscription?.interval === planInterval;
-
-            return (
-              <div
-                className={cn(
-                  "relative mx-auto flex min-w-2xs max-w-lg flex-col rounded-xl border border-border p-6 text-center shadow-sm xl:p-8",
-                  {
-                    "border-yellow-500 dark:border-yellow-300": plan.isPopular,
-                    "border-green-500 dark:border-green-400": isActive,
-                  }
-                )}
-                key={plan.planID}
-              >
-                {plan.isPopular && !isActive && (
-                  <div className="absolute top-5 -right-3.5 -rotate-90 rounded-tl-full rounded-bl-full bg-yellow-500 px-3 py-2 font-medium text-black text-xs uppercase dark:bg-yellow-300">
-                    popular
-                  </div>
-                )}
-                {isActive && (
-                  <div className="absolute top-5 -right-3.5 -rotate-90 rounded-tl-full rounded-bl-full bg-green-500 px-3 py-2 font-medium text-white text-xs uppercase dark:bg-green-400">
-                    Active
-                  </div>
-                )}
-                <h3 className="mb-4 font-semibold text-2xl">{plan.name}</h3>
-                <p className="font-light text-gray-500 sm:text-lg">
-                  {plan.description}
-                </p>
-
-                <h5 className="my-4 flex items-center justify-center font-bold text-5xl">
-                  {defaultCurrency === CURRENCIES.EUR ? "€" : "$"}
-                  {priceAmount}
-                  <small className="relative top-2 left-1 text-gray-400 text-lg">
-                    {planInterval === INTERVALS.MONTH ? "/mo" : "/yr"}
-                  </small>
-                </h5>
-                <ul className="my-8 space-y-4 text-left">
-                  {plan.features.map((feature) => (
-                    <li
-                      className="flex items-center space-x-3"
-                      key={feature.id}
-                    >
-                      <CheckIcon className="text-green-300" />
-                      <span>{feature.description}</span>
-                    </li>
-                  ))}
-                </ul>
-                {user ? (
-                  isActive ? (
-                    <Button className="w-full" disabled>
-                      Current Plan
-                    </Button>
-                  ) : (
-                    <CheckoutButton
-                      currentPlanId={user.subscription?.planId ?? null}
-                      disabled={isActive}
-                      planId={plan.planID}
-                      planInterval={planInterval}
-                      planName={plan.name}
-                    />
-                  )
-                ) : (
-                  <Button asChild>
-                    <Link to="/login?redirectTo=/plans">
-                      Login to Subscribe
-                    </Link>
-                  </Button>
-                )}
-              </div>
-            );
-          })}
+          {plans.map((plan) => (
+            <PlanCard
+              defaultCurrency={defaultCurrency}
+              isOrgOwner={isOrgOwner}
+              key={plan.planID}
+              plan={plan}
+              planInterval={planInterval}
+              subscription={user?.subscription ?? null}
+              userSignedIn={Boolean(user)}
+            />
+          ))}
         </div>
       </div>
     </section>
+  );
+}
+
+function PlanCardAction({
+  planId,
+  planName,
+  planInterval,
+  isActive,
+  userSignedIn,
+  isOrgOwner,
+  currentSubscriptionPlanId,
+}: {
+  planId: string;
+  planName: string;
+  planInterval: Interval | string;
+  isActive: boolean;
+  userSignedIn: boolean;
+  isOrgOwner: boolean;
+  currentSubscriptionPlanId: string | null;
+}) {
+  if (!userSignedIn) {
+    return (
+      <Link className={buttonVariants()} to="/login?redirectTo=/plans">
+        Login to Subscribe
+      </Link>
+    );
+  }
+  if (isActive) {
+    return (
+      <Button className="w-full" disabled type="button">
+        Current Plan
+      </Button>
+    );
+  }
+  if (!isOrgOwner) {
+    return (
+      <Button className="w-full" disabled type="button" variant="outline">
+        Owner Upgrade Required
+      </Button>
+    );
+  }
+  return (
+    <CheckoutButton
+      currentPlanId={currentSubscriptionPlanId}
+      disabled={isActive}
+      planId={planId}
+      planInterval={planInterval}
+      planName={planName}
+    />
+  );
+}
+
+function PlanCard({
+  plan,
+  planInterval,
+  defaultCurrency,
+  subscription,
+  userSignedIn,
+  isOrgOwner,
+}: {
+  plan: Route.ComponentProps["loaderData"]["plans"][number];
+  planInterval: Interval | string;
+  defaultCurrency: string;
+  subscription:
+    | NonNullable<Route.ComponentProps["loaderData"]["user"]>["subscription"]
+    | null;
+  userSignedIn: boolean;
+  isOrgOwner: boolean;
+}) {
+  const price = plan.prices.find(
+    (p) => p.interval === planInterval && p.currency === defaultCurrency
+  );
+  const priceAmount = price ? price.amount / 100 : 0;
+  const isActive =
+    subscription?.planId === plan.id && subscription?.interval === planInterval;
+  const intervalLabel = planInterval === INTERVALS.MONTH ? "/mo" : "/yr";
+
+  return (
+    <div
+      className={cn(
+        "relative mx-auto flex min-w-2xs max-w-lg flex-col rounded-xl border border-border p-6 text-center shadow-sm xl:p-8",
+        {
+          "border-yellow-500 dark:border-yellow-300": plan.isPopular,
+          "border-green-500 dark:border-green-400": isActive,
+        }
+      )}
+    >
+      {plan.isPopular && !isActive && (
+        <div className="absolute top-5 -right-3.5 -rotate-90 rounded-tl-full rounded-bl-full bg-yellow-500 px-3 py-2 font-medium text-black text-xs uppercase dark:bg-yellow-300">
+          popular
+        </div>
+      )}
+      {isActive && (
+        <div className="absolute top-5 -right-3.5 -rotate-90 rounded-tl-full rounded-bl-full bg-green-500 px-3 py-2 font-medium text-white text-xs uppercase dark:bg-green-400">
+          Active
+        </div>
+      )}
+      <h3 className="mb-2 font-semibold text-2xl">{plan.name}</h3>
+      <p className="mb-3 font-medium text-primary text-sm">
+        Up to {plan.maxSeats} seats
+      </p>
+      <p className="font-light text-gray-500 sm:text-lg">{plan.description}</p>
+
+      <h5 className="my-4 flex items-center justify-center font-bold text-5xl">
+        {defaultCurrency === CURRENCIES.EUR ? "€" : "$"}
+        {priceAmount}
+        <small className="relative top-2 left-1 text-gray-400 text-lg">
+          {intervalLabel}
+        </small>
+      </h5>
+      <ul className="my-8 space-y-4 text-left">
+        {plan.features.map((feature) => (
+          <li className="flex items-center space-x-3" key={feature.id}>
+            <CheckIcon aria-hidden className="text-green-300" />
+            <span>{feature.description}</span>
+          </li>
+        ))}
+      </ul>
+      <PlanCardAction
+        currentSubscriptionPlanId={subscription?.planId ?? null}
+        isActive={isActive}
+        isOrgOwner={isOrgOwner}
+        planId={plan.planID}
+        planInterval={planInterval}
+        planName={plan.name}
+        userSignedIn={userSignedIn}
+      />
+    </div>
   );
 }

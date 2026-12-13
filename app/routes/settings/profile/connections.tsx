@@ -4,6 +4,7 @@ import { QuestionMarkCircledIcon } from "@radix-ui/react-icons";
 import { Link2, X } from "lucide-react";
 import { useState } from "react";
 import { data, useFetcher } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { StatusButton } from "~/components/layout/status-button";
 import {
   Tooltip,
@@ -13,6 +14,7 @@ import {
 } from "~/components/ui/tooltip";
 import { userIdContext } from "~/context";
 import { ProviderConnectionForm, providerIcons } from "~/lib/auth/connections";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { pipeHeaders } from "~/lib/headers.server";
 import { makeTimings } from "~/lib/timing.server";
@@ -100,6 +102,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
 
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   invariantResponse(
     formData.get("intent") === "delete-connection",
     "Invalid intent"
@@ -176,6 +179,7 @@ function Connection({
       </span>
       {canDelete ? (
         <deleteFetcher.Form method="POST">
+          <AuthenticityTokenInput />
           <input name="connectionId" type="hidden" value={connection.id} />
           <TooltipProvider>
             <Tooltip>

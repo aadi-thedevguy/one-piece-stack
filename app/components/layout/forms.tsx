@@ -103,7 +103,7 @@ export function OTPField({
           <InputOTPSlot index={5} />
         </InputOTPGroup>
       </InputOTP>
-      <div className="min-h-[32px] px-4 pt-1 pb-3">
+      <div className="min-h-8 px-4 pt-1 pb-3">
         {errorId ? <ErrorList errors={errors} id={errorId} /> : null}
       </div>
     </div>
@@ -133,7 +133,7 @@ export function TextareaField({
         id={id}
         {...textareaProps}
       />
-      <div className="min-h-[32px] px-4 pt-1 pb-3">
+      <div className="min-h-8 px-4 pt-1 pb-3">
         {errorId ? <ErrorList errors={errors} id={errorId} /> : null}
       </div>
     </div>

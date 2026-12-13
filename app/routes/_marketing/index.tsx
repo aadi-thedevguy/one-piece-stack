@@ -11,10 +11,10 @@ export default function Index() {
   const { t } = useTranslation("marketing");
 
   return (
-    <div className="relative flex min-h-[calc(100vh-10rem)] w-full flex-col">
+    <div className="flex min-h-[calc(100vh-10rem)] w-full flex-col">
       <Hero />
-      <div className="absolute top-1/4 -left-4 flex -translate-x-full flex-col items-center gap-1 text-sm max-lg:hidden">
-        <p className="text-base-content/80">{t("marketing.home.arrowHint")}</p>
+      <div className="mx-auto flex items-center justify-center gap-2 py-4 text-muted-foreground text-sm">
+        <p>{t("marketing.home.arrowHint")}</p>
         <SpiralArrowIcon />
       </div>
       <Features />

@@ -1,55 +1,108 @@
 ---
 title: Privacy Policy
-description: How One Piece App collects, uses, and protects personal data
+description: How One Piece Stack collects, uses, stores, and protects your personal and workspace data.
 ---
 
-**Last updated: January 16, 2024**
+**Effective Date:** December 13, 2026  
+**Last Updated:** December 13, 2026
 
-In this Policy, **One Piece App, “we”, “our,” or “us”** refers to *this Website* responsible for the collection, use, and handling of Personal Data as described in this document.
+This Privacy Policy explains how **One Piece Stack** ("we", "our", or "us") collects, uses, shares, and safeguards information when you visit our website, create an account, join or manage an organisation, subscribe to a paid plan, or interact with our services (collectively, the **"Services"**).
 
-“Personal Data” refers to any information associated with an identified or identifiable individual, which can include data that you provide to us, and we collect about you during your interaction with our Services (such as device information, IP address, etc.).
-“Services” refer to the products and services provided by our Services Agreement and our Consumer Terms of Service.
+> **Summary:** We only collect the data needed to run authentication, multi-tenant workspaces, transactional emails, file uploads, billing, and optional first-party product analytics. We do not sell your personal data or serve third-party advertising trackers.
 
-When you use an End User Service for personal use, such as shopping from our website, we refer to you as an “End User.”
+---
 
-## 1. Personal Data we collect and how we use and share it
+## 1. Information We Collect
 
-Our collection and use of Personal Data differs based on whether you are an End User or a Visitor, and the specific Service being utilized.
+### A. Account & Authentication Data
+When you register, sign in, or configure security settings, we collect and store:
+- **Profile details:** Name, username, email address, and optional profile avatar.
+- **Credentials & security methods:** Hashed passwords, OAuth provider connection identifiers, Two-Factor Authentication (2FA/TOTP) secrets, verification codes, and WebAuthn **Passkey** public-key credentials.
+- **Session data:** Encrypted session cookies used to keep you signed in securely across visits.
 
-- Personal Data we collect about End Users
-- **Payment Provider:** When you purchase goods or services directly from us, we share your Transaction Data with our payment providers. For instance, when you make a payment to our Store, we collect information about the transaction, as well as your contact and payment method details.
-- **Identity/Verification Services:** We also collect your basic user information like name, email address etc. to identify and track your orders etc.
+### B. Organisations & Workspace Data
+One Piece Stack supports multi-tenant workspaces (**Organisations**):
+- **Workspace metadata:** Organisation name, URL slug, optional support email, seat limits (`maxSeats`), and tenant-scoped role/permission configurations.
+- **Membership & invitations:** Records linking users to organisations (`owner`, `org-admin`, `member` or customized tenant permissions), plus pending invite recipient emails, assigned roles, invitation tokens, and expiration timestamps.
 
-## 2. More ways we collect, use, and share Personal Data
+### C. Billing & Subscription Data
+Paid subscriptions and checkouts are handled through **Dodo Payments** (acting as our payment processor / Merchant of Record):
+- We store subscription status, selected plan and billing interval, customer/subscription identifiers synced via Dodo Payments webhooks, and cancellation status.
+- We do **not** store full payment card numbers or sensitive banking credentials on our servers; payment details are collected and processed directly by Dodo Payments.
 
-In addition to the ways described above, we also process your Personal Data as follows:
+### D. File Uploads & User Content
+- Uploaded assets (such as user profile images) are stored in **S3-compatible object storage** (such as AWS S3 or Cloudflare R2) and served via configured image endpoints.
+- Support requests and feedback submitted through our [Contact page](/contact) include your name, email address, and message body.
 
-**Online Activity:** Usage data associated with those devices and browsers and your engagement with our Services, including data elements like IP address, plug-ins, language preference, time spent on Sites and Third Party Sites, pages visited, links clicked, payment methods used, and the pages that led you to our Sites and Third Party Sites. We also collect activity indicators, such as mouse activity indicators, to help us detect fraud.
+### E. Technical Logs, Analytics & Error Monitoring
+- **Security & anti-abuse telemetry:** IP addresses, user-agent details, CSRF tokens, honeypot validation checks, and rate-limiting signals used to prevent spam and unauthorized access.
+- **First-party product analytics (`Event` tracking):** We may record limited first-party events (such as sign-ups, logins, and subscription lifecycle events) containing event type, timestamp, optional `userId`, optional `organisationId`, and non-sensitive metadata. Event tracking is enabled by default and can be turned off platform-wide by a platform administrator in the admin dashboard.
+- **Web analytics & monitoring:** Depending on deployment configuration, privacy-friendly Plausible analytics and **Sentry** error monitoring may collect aggregated page-view metrics or diagnostic stack traces to diagnose bugs and maintain uptime.
 
-**Product analytics and event tracking:** We may record limited product analytics events (for example successful sign-up, login, and subscription lifecycle webhooks) to operate, secure, and improve the Services. These events can include a user identifier, optional organisation identifier, event type/name, timestamp, and related metadata. Event tracking is enabled by default and can be disabled by a platform admin from the admin dashboard settings; when disabled, new analytics events are not stored.
+---
 
-**Communication and Engagement Information:** We also collect information you choose to share with us through various channels, such as support tickets, emails, or social media. If you respond to emails or surveys from us, we collect your email address, name, and any other data you opt to include in your email or responses.
+## 2. How We Use Your Information
 
-**Communications:** We use the contact information we have about you to deliver our Services, which may involve sending codes via Email for your authentication or Notifying you about new features.
+| Purpose | Data Used |
+| :--- | :--- |
+| **Account access & security** | Email, username, password hash, OAuth connections, 2FA, passkeys, sessions |
+| **Multi-tenant collaboration** | Organisation details, member roles/permissions, email invitations |
+| **Billing & subscription lifecycle** | Plan tier, subscription status, Dodo Payments customer/webhook references |
+| **Transactional communications** | Verification links, password resets, onboarding messages, workspace invites, support replies (sent via React Email + Resend/AWS SES and queued with Inngest) |
+| **Product insights & reliability** | First-party `Event` analytics, rate-limiting logs, Sentry diagnostics |
+| **Localization & UI preferences** | Selected language (`en`, `hi`, `fr`, `es`) and light/dark theme cookies |
 
-## 3. Your rights and choices
+---
 
-Depending on your location and subject to applicable law, you may have choices regarding our collection, use, and disclosure of your Personal Data:
+## 3. Cookies & Local Preferences
 
-If you wish to stop receiving marketing-related emails from us, or you want to know more about what data we have on you and want to remove it entirely, you can message us at [email@adityakhare.com](mailto:email@adityakhare.com)
+We use strictly necessary and functional cookies for:
+- **Authentication & CSRF security:** Maintaining verified login sessions and protecting form submissions.
+- **Preferences:** Remembering your chosen theme (light/dark/system) and interface language (`en`, `hi`, `fr`, `es`).
+- **Temporary flows:** Carrying one-time toast notifications and verification redirects.
 
-Platform administrators may disable product event tracking for the application from the admin dashboard. Contact us if you need help with analytics preferences for your organisation.
+See our [Cookie Policy](/cookie) for additional details on managing browser cookies.
 
-## 4. Security and Retention
+---
 
-We make reasonable efforts to provide a level of security appropriate to the risk associated with the processing of your Personal Data. We maintain organizational, technical, and administrative measures designed to protect the Personal Data covered by this Policy from unauthorized access, destruction, loss, alteration, or misuse. Unfortunately, no data transmission or storage system can be guaranteed to be 100% secure.
-We encourage you to assist us in protecting your Personal Data. If you hold an account, you can do so by using a strong password, safeguarding your password against unauthorized use, and avoiding using identical login credentials you use for other services or accounts for your personal account. If you suspect that your interaction with us is no longer secure (for instance, you believe that your account's security has been compromised), please contact us immediately.
+## 4. How We Share Data
 
-## 5. Updates and notifications
+We do **not** sell or rent your personal data. We share data only with essential infrastructure and service subprocessors strictly necessary to deliver the Services:
+- **Payment processing:** Dodo Payments (checkout, tax/invoicing, subscription lifecycle).
+- **Email delivery & background workflows:** Resend / AWS SES and Inngest (transactional emails and async job execution).
+- **Object storage & hosting:** S3-compatible storage (AWS S3 / Cloudflare R2) and database/runtime infrastructure providers.
+- **Observability:** Sentry (when enabled) for application error reporting.
+- **Workspace administrators:** Within an organisation you join, organisation owners or authorized administrators can view your membership, email, and role in that workspace.
 
-We may change this Policy from time to time to reflect new services, changes in our privacy practices or relevant laws. The “Last updated” legend at the top of this Policy indicates when this Policy was last revised. Any changes are effective the latter of when we post the revised Policy on the Services or otherwise provide notice of the update as required by law.
-We may provide you with disclosures and alerts regarding the Policy or Personal Data collected by posting them on our website and, if you are an End User or Representative, by contacting you through your email address.
+We may also disclose information if required by applicable law, subpoena, or to protect the rights, safety, and security of users and the Services.
 
-## 6. Contact us
+---
 
-If you have any questions or complaints about this Policy, please contact us at [email@adityakhare.com](mailto:email@adityakhare.com)
+## 5. Data Retention & Security
+
+- We retain account, organisation, and billing records for as long as your account remains active or as needed to provide the Services, comply with legal/tax obligations, resolve disputes, and enforce our [Terms of Service](/tos).
+- We implement technical and organizational safeguards including encrypted transport (HTTPS/TLS), hashed passwords, CSRF verification, signed/httpOnly session cookies, and tenant-scoped authorization checks. No system can guarantee absolute security, so please keep your credentials, 2FA recovery methods, and passkeys secure.
+
+---
+
+## 6. Your Rights & Choices
+
+Depending on your jurisdiction, you may have the right to access, correct, export, or request deletion of your personal data:
+- **Profile & security settings:** Update your profile details, change your password/email, manage connected OAuth accounts, and configure 2FA or passkeys directly in your account settings.
+- **Organisation control:** Leave an organisation, or—if you are an authorised workspace administrator—revoke pending invites or manage member access.
+- **Analytics toggle:** Platform administrators can disable first-party event tracking at any time from the admin dashboard.
+- **Data & deletion requests:** Email [email@adityakhare.com](mailto:email@adityakhare.com) or reach out via our [Contact page](/contact).
+
+---
+
+## 7. Changes to This Policy
+
+We may update this Privacy Policy as we add features or as legal requirements evolve. When we make changes, we will update the **"Last Updated"** date above and, for material changes, provide reasonable notice through the Services or by email.
+
+---
+
+## 8. Contact Us
+
+If you have questions about this Privacy Policy or how your data is handled:
+- **Email:** [email@adityakhare.com](mailto:email@adityakhare.com)
+- **Web:** [Contact Us](/contact)

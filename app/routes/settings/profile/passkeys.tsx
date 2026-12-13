@@ -5,9 +5,11 @@ import { formatDistanceToNow } from "date-fns";
 import { Shield, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Form, useRevalidator } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { Button } from "~/components/ui/button";
 import { userIdContext } from "~/context.js";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import type { Route } from "./+types/passkeys.ts";
 
@@ -41,6 +43,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
 
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const intent = formData.get("intent");
 
   if (intent === "delete") {
@@ -178,6 +181,7 @@ export default function Passkeys({ loaderData }: Route.ComponentProps) {
                 </div>
               </div>
               <Form method="POST">
+                <AuthenticityTokenInput />
                 <input name="passkeyId" type="hidden" value={passkey.id} />
                 <Button
                   className="flex items-center gap-2"

@@ -1,14 +1,8 @@
-/** Tenant-scoped Role.name values used for organisation membership (scope = organisationId). */
+/** Tenant-scoped system Role.name values used for organisation membership (scope = organisationId). */
 export const ORG_ROLE_OWNER = "owner";
-/** Distinct from platform Role "admin" to avoid permission bleed. */
-export const ORG_ROLE_ADMIN = "org-admin";
 export const ORG_ROLE_MEMBER = "member";
 
-export const ORG_SYSTEM_ROLES = [
-  ORG_ROLE_OWNER,
-  ORG_ROLE_ADMIN,
-  ORG_ROLE_MEMBER,
-] as const;
+export const ORG_SYSTEM_ROLES = [ORG_ROLE_OWNER, ORG_ROLE_MEMBER] as const;
 
 export type OrgSystemRole = (typeof ORG_SYSTEM_ROLES)[number];
 
@@ -16,11 +10,16 @@ export function isOrgSystemRole(roleName: string): roleName is OrgSystemRole {
   return (ORG_SYSTEM_ROLES as readonly string[]).includes(roleName);
 }
 
+const ROLE_SEPARATOR_REGEX = /[-_\s]+/;
+
 export function formatOrgRoleLabel(roleName: string) {
   if (roleName === ORG_ROLE_OWNER) return "Owner";
-  if (roleName === ORG_ROLE_ADMIN) return "Admin";
   if (roleName === ORG_ROLE_MEMBER) return "Member";
-  return roleName.charAt(0).toUpperCase() + roleName.slice(1);
+  return roleName
+    .split(ROLE_SEPARATOR_REGEX)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 /**

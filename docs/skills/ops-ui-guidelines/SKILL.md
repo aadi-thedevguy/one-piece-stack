@@ -617,8 +617,8 @@ function FormWithErrorFocus({ actionData }: Route.ComponentProps) {
 **✅ Good - Sufficient touch targets:**
 
 ```typescript
-// Buttons should be at least 44x44px (touch target size)
-<button className="min-h-[44px] min-w-[44px] px-4 py-2">
+// Buttons should be at least 44x44px (w-11 h-11) (touch target size)
+<button className="min-h-11 min-w-11 px-4 py-2">
 	Click me
 </button>
 ```

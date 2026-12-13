@@ -1,7 +1,10 @@
 import { getFormProps, useForm } from "@conform-to/react";
 import { parseWithZod } from "@conform-to/zod";
 import { LanguagesIcon } from "lucide-react";
+import { useRef } from "react";
 import { useFetcher, useFetchers } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { ServerOnly } from "remix-utils/server-only";
 import { Button } from "~/components/ui/button";
 import {
@@ -43,11 +46,14 @@ export function useOptimisticLocale() {
 }
 
 export function LocaleSwitch({
+  align = "start",
   userPreference,
 }: {
+  align?: "start" | "center" | "end";
   userPreference?: Locale | null;
 }) {
   const fetcher = useFetcher();
+  const formRef = useRef<HTMLFormElement>(null);
   const requestInfo = useRequestInfo();
   const { t } = useTranslation();
 
@@ -66,42 +72,54 @@ export function LocaleSwitch({
   return (
     <fetcher.Form
       method="POST"
+      ref={formRef}
       {...getFormProps(form)}
       action="/resources/locale-switch"
     >
+      <AuthenticityTokenInput />
+      <HoneypotInputs />
       <ServerOnly>
         {() => (
           <input name="redirectTo" type="hidden" value={requestInfo.path} />
         )}
       </ServerOnly>
       <input name="locale" type="hidden" value={locale} />
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             aria-label={t("nav.language")}
-            className="gap-2"
+            className="w-20 justify-between gap-2 sm:w-36"
             size="sm"
             type="button"
             variant="outline"
           >
-            <LanguagesIcon aria-hidden="true" className="h-4 w-4" />
-            <span aria-hidden="true" className="font-semibold uppercase">
-              {locale}
+            <span className="flex min-w-0 items-center gap-2">
+              <LanguagesIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span
+                aria-hidden="true"
+                className="shrink-0 font-semibold uppercase"
+              >
+                {locale}
+              </span>
             </span>
-            <span className="hidden sm:inline">{localeLabels[locale]}</span>
+            <span className="hidden truncate sm:inline">
+              {localeLabels[locale as keyof typeof localeLabels]}
+            </span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-44">
+        <DropdownMenuContent align={align} className="min-w-44">
           <DropdownMenuLabel>{t("nav.language")}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             onValueChange={(nextLocale) => {
-              fetcher.submit(
-                {
-                  locale: nextLocale,
-                  redirectTo: requestInfo.path,
-                },
-                { method: "POST", action: "/resources/locale-switch" }
-              );
+              const formData = formRef.current
+                ? new FormData(formRef.current)
+                : new FormData();
+              formData.set("locale", nextLocale);
+              formData.set("redirectTo", requestInfo.path);
+              fetcher.submit(formData, {
+                method: "POST",
+                action: "/resources/locale-switch",
+              });
             }}
             value={locale}
           >

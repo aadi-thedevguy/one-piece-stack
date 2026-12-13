@@ -2,9 +2,11 @@ import { invariantResponse } from "@epic-web/invariant";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { CheckCheck, LockOpen, ShieldBan } from "lucide-react";
 import { Link, redirect, useFetcher } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { StatusButton } from "~/components/layout/status-button";
 import { userIdContext } from "~/context";
 import { generateTOTP } from "~/lib/auth/totp.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { twoFAVerificationType } from "./_layout";
 import type { Route } from "./+types/index.ts";
@@ -24,9 +26,11 @@ export async function loader({ context }: Route.LoaderArgs) {
   return { is2FAEnabled: Boolean(verification) };
 }
 
-export async function action({ context }: Route.ActionArgs) {
+export async function action({ context, request }: Route.ActionArgs) {
   const userId = context.get(userIdContext) as string;
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
+  const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const { otp: _otp, ...config } = await generateTOTP();
   const verificationData = {
     ...config,
@@ -75,6 +79,7 @@ export default function TwoFactorRoute({ loaderData }: Route.ComponentProps) {
             to log in.
           </p>
           <enable2FAFetcher.Form method="POST">
+            <AuthenticityTokenInput />
             <StatusButton
               className="mx-auto"
               name="intent"

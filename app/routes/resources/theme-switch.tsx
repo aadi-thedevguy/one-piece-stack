@@ -9,14 +9,20 @@ import {
   useFetcher,
   useFetchers,
 } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { ServerOnly } from "remix-utils/server-only";
 import { useHints } from "~/lib/client/client-hints";
+import { validateCSRF } from "~/lib/csrf.server";
+import { checkHoneypot } from "~/lib/honeypot.server";
 import { useRequestInfo } from "~/lib/request-info";
 import { setTheme, type Theme } from "~/lib/theme.server";
 import { ThemeFormSchema } from "~/lib/validations";
 
 export async function action({ request }: ActionFunctionArgs) {
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
+  checkHoneypot(formData);
   const submission = parseWithZod(formData, {
     schema: ThemeFormSchema,
   });
@@ -78,6 +84,8 @@ export function ThemeSwitch({
       {...getFormProps(form)}
       action="/resources/theme-switch"
     >
+      <AuthenticityTokenInput />
+      <HoneypotInputs />
       <ServerOnly>
         {() => (
           <input name="redirectTo" type="hidden" value={requestInfo.path} />

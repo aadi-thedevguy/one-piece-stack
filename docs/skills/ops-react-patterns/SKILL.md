@@ -262,7 +262,7 @@ export default function SignupRoute({ actionData }: Route.ComponentProps) {
 	const [form, fields] = useForm({
 		id: 'signup-form',
 		lastResult: actionData?.result,
-		onValidate({ formData }) {
+		onValidate({ formData }: { formData: FormData }) {
 			return parseWithZod(formData, { schema: SignupSchema })
 		},
 	})

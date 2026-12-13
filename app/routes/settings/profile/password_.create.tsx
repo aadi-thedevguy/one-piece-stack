@@ -7,7 +7,7 @@ import { data, Form, Link, redirect } from "react-router";
 import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
-import { Button } from "~/components/ui/button";
+import { buttonVariants } from "~/components/ui/button";
 import { userIdContext } from "~/context";
 import { checkIsCommonPassword, getPasswordHash } from "~/lib/auth/auth.server";
 import { validateCSRF } from "~/lib/csrf.server";
@@ -103,7 +103,7 @@ export default function CreatePasswordRoute({
     id: "password-create-form",
     constraint: getZodConstraint(CreatePasswordForm),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: CreatePasswordForm });
     },
     shouldRevalidate: "onBlur",
@@ -132,9 +132,9 @@ export default function CreatePasswordRoute({
       />
       <ErrorList errors={form.errors} id={form.errorId} />
       <div className="grid w-full grid-cols-2 gap-6">
-        <Button asChild variant="secondary">
-          <Link to="..">Cancel</Link>
-        </Button>
+        <Link className={buttonVariants({ variant: "secondary" })} to="..">
+          Cancel
+        </Link>
         <StatusButton
           status={isPending ? "pending" : (form.status ?? "idle")}
           type="submit"

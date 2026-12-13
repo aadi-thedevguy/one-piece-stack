@@ -32,9 +32,11 @@ import {
   useLoaderData,
   useSearchParams,
 } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { SearchBar } from "~/components/layout/search-bar";
+import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
 import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
+import { Button, buttonVariants } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -51,37 +53,33 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { userIdContext } from "~/context";
-import {
-  getAppSettings,
-  setEventTrackingEnabled,
-  userIsSuperadmin,
-} from "~/lib/analytics.server";
+import { trackEvent, userIsSuperadmin } from "~/lib/analytics.server";
+import { getOwnedOrganisationForUser } from "~/lib/auth/organisation.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { cancelSubscription } from "~/lib/payment.server";
 import { redirectWithToast } from "~/lib/toast.server";
 import { getReferrerRoute, useDoubleCheck } from "~/lib/utils";
-import { requireUserMiddleware } from "~/middleware.server";
+import {
+  requireActivePlanMiddleware,
+  requireUserMiddleware,
+} from "~/middleware.server";
 
-export const middleware = [requireUserMiddleware];
+export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const userId = context.get(userIdContext) as string;
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
 
-  // Verify admin privileges
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      roles: { where: { scope: "platform" }, select: { name: true } },
-    },
-  });
-
-  const isAdmin = user?.roles.some((role) => role.name === "admin");
-
-  if (!isAdmin) {
+  const ownedMembership = await getOwnedOrganisationForUser(userId);
+  if (!ownedMembership) {
+    if (await userIsSuperadmin(userId)) {
+      throw redirect("/superadmin/organizations");
+    }
     throw redirect("/");
   }
 
+  const organisationId = ownedMembership.organisation.id;
   const url = new URL(request.url);
   const search = url.searchParams.get("search") || "";
   const status = url.searchParams.get("status") || "all";
@@ -101,6 +99,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
   const where: Prisma.UserWhereInput = {
     id: { not: userId },
+    organisationMemberships: {
+      some: { organisationId },
+    },
     ...(search
       ? {
           OR: [
@@ -122,14 +123,18 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
         }),
   };
 
-  // Fetch users, total count, and available plans for the filter
-  const [users, total, plans, settings, isSuperadmin] = await Promise.all([
+  const [users, total, plans] = await Promise.all([
     prisma.user.findMany({
       where,
       include: {
         password: { select: { userId: true } },
         connections: { select: { providerName: true } },
         passkey: { select: { id: true } },
+        organisationMemberships: {
+          where: { organisationId },
+          take: 1,
+          select: { role: { select: { name: true } } },
+        },
         subscription: {
           select: {
             status: true,
@@ -144,11 +149,10 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     }),
     prisma.user.count({ where }),
     prisma.plan.findMany({ select: { name: true } }),
-    getAppSettings(),
-    userIsSuperadmin(userId),
   ]);
 
   return data({
+    organisation: ownedMembership.organisation,
     users,
     total,
     page,
@@ -157,8 +161,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     status,
     plan,
     plans,
-    eventTrackingEnabled: settings.eventTrackingEnabled,
-    isSuperadmin,
   });
 }
 
@@ -166,35 +168,32 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const userId = context.get(userIdContext) as string;
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
 
-  // Verify admin
-  const adminUser = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      roles: { where: { scope: "platform" }, select: { name: true } },
-    },
-  });
-  const isAdmin = adminUser?.roles.some((role) => role.name === "admin");
-  invariantResponse(isAdmin, "Unauthorized", { status: 401 });
+  const ownedMembership = await getOwnedOrganisationForUser(userId);
+  invariantResponse(ownedMembership, "Unauthorized", { status: 403 });
 
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const intent = formData.get("intent");
   const returnTo = getReferrerRoute(request, "/admin/dashboard");
-
-  if (intent === "toggle-event-tracking") {
-    const enabled = formData.get("enabled") === "true";
-    await setEventTrackingEnabled(enabled);
-    return redirectWithToast(returnTo, {
-      type: "success",
-      title: enabled ? "Event tracking enabled" : "Event tracking disabled",
-      description: enabled
-        ? "Product analytics events will be recorded."
-        : "trackEvent calls will no-op until re-enabled.",
-    });
-  }
-
   const targetUserId = formData.get("userId") as string;
 
-  invariantResponse(targetUserId, "Unauthorized", { status: 401 });
+  invariantResponse(targetUserId, "User ID required", { status: 400 });
+
+  // Strict tenant boundary: an organisation owner can only act on members of their own org.
+  const targetMembership = await prisma.organisationMember.findUnique({
+    where: {
+      userId_organisationId: {
+        userId: targetUserId,
+        organisationId: ownedMembership.organisation.id,
+      },
+    },
+    select: { id: true },
+  });
+  invariantResponse(
+    targetMembership,
+    "Forbidden: user does not belong to your organisation",
+    { status: 403 }
+  );
 
   if (intent === "ban") {
     if (targetUserId === userId) {
@@ -204,13 +203,12 @@ export async function action({ request, context }: ActionFunctionArgs) {
         description: "You cannot ban your own account.",
       });
     }
-    // 1. Set user as inactive
+
     await prisma.user.update({
       where: { id: targetUserId },
       data: { active: false },
     });
 
-    // 2. Cancel subscription if exists
     const subscription = await prisma.subscription.findUnique({
       where: { userId: targetUserId },
     });
@@ -219,9 +217,16 @@ export async function action({ request, context }: ActionFunctionArgs) {
       await cancelSubscription(subscription.id);
     }
 
+    await trackEvent({
+      type: "admin.user.banned",
+      userId,
+      organisationId: ownedMembership.organisation.id,
+      metadata: { targetUserId },
+    });
+
     return redirectWithToast(returnTo, {
       type: "success",
-      title: "User Banned",
+      title: "Member Deactivated",
       description: "User has been deactivated and subscription cancelled.",
     });
   }
@@ -232,9 +237,16 @@ export async function action({ request, context }: ActionFunctionArgs) {
       data: { active: true },
     });
 
+    await trackEvent({
+      type: "admin.user.unbanned",
+      userId,
+      organisationId: ownedMembership.organisation.id,
+      metadata: { targetUserId },
+    });
+
     return redirectWithToast(returnTo, {
       type: "success",
-      title: "User Unbanned",
+      title: "Member Reactivated",
       description: "User has been reactivated.",
     });
   }
@@ -246,6 +258,7 @@ export type UserData = User & {
   password: { userId: string } | null;
   connections: { providerName: string }[];
   passkey: { id: string }[];
+  organisationMemberships: { role: { name: string } }[];
   subscription: {
     status: string;
     plan: { name: string };
@@ -289,6 +302,15 @@ export const columns: ColumnDef<UserData>[] = [
     ),
   },
   {
+    id: "orgRole",
+    header: "Role",
+    cell: ({ row }) => {
+      const roleName =
+        row.original.organisationMemberships[0]?.role.name ?? "member";
+      return <OrganisationRoleBadge roleName={roleName} />;
+    },
+  },
+  {
     id: "loginMethods",
     header: "Sign In Method",
     cell: ({ row }) => (
@@ -306,6 +328,7 @@ export const columns: ColumnDef<UserData>[] = [
     header: ({ column }) => (
       <Button
         onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+        type="button"
         variant="ghost"
       >
         Joined
@@ -365,17 +388,8 @@ export const columns: ColumnDef<UserData>[] = [
 ];
 
 export default function AdminUsersRoute() {
-  const {
-    users,
-    total,
-    page,
-    limit,
-    status,
-    plan,
-    plans,
-    eventTrackingEnabled,
-    isSuperadmin,
-  } = useLoaderData<typeof loader>();
+  const { organisation, users, total, page, limit, status, plan, plans } =
+    useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const totalPages = Math.ceil(total / limit);
 
@@ -406,7 +420,6 @@ export default function AdminUsersRoute() {
     },
   });
 
-  // Sync sorting with URL
   useEffect(() => {
     if (sorting.length > 0) {
       const sort = sorting[0];
@@ -421,41 +434,23 @@ export default function AdminUsersRoute() {
     <div className="container mx-auto py-10">
       <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
-          <h1 className="font-bold text-3xl tracking-tight">User Management</h1>
+          <p className="text-muted-foreground text-xs uppercase tracking-wider">
+            {organisation.name} · Owner
+          </p>
+          <h1 className="font-bold text-3xl tracking-tight">
+            Organisation User Management
+          </h1>
           <p className="mt-2 text-muted-foreground">
-            Overview of all registered users, their login methods, and
-            subscription status.
+            Manage members belonging to {organisation.name}. Other organisations
+            stay isolated.
           </p>
         </div>
-        {isSuperadmin ? (
-          <Button asChild variant="outline">
-            <Link to="/superadmin/dashboard">Open Superadmin</Link>
-          </Button>
-        ) : null}
-      </div>
-
-      <div className="mb-6 flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="font-medium">Event tracking</p>
-          <p className="text-muted-foreground text-sm">
-            When disabled, product analytics events are not stored. Default is
-            on.
-          </p>
-        </div>
-        <Form className="flex items-center gap-3" method="POST">
-          <input name="intent" type="hidden" value="toggle-event-tracking" />
-          <input
-            name="enabled"
-            type="hidden"
-            value={eventTrackingEnabled ? "false" : "true"}
-          />
-          <span className="text-muted-foreground text-sm">
-            Currently {eventTrackingEnabled ? "enabled" : "disabled"}
-          </span>
-          <Button size="sm" type="submit" variant="outline">
-            {eventTrackingEnabled ? "Disable tracking" : "Enable tracking"}
-          </Button>
-        </Form>
+        <Link
+          className={buttonVariants({ variant: "outline" })}
+          to={`/organisation/${organisation.slug}/dashboard`}
+        >
+          Manage roles & invites
+        </Link>
       </div>
 
       <div className="mb-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -468,7 +463,7 @@ export default function AdminUsersRoute() {
         <div className="flex gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="capitalize" variant="outline">
+              <Button className="capitalize" type="button" variant="outline">
                 Status: {status === "all" ? "All" : status}{" "}
                 <ChevronDown className="ml-2 h-4 w-4" />
               </Button>
@@ -512,7 +507,7 @@ export default function AdminUsersRoute() {
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="capitalize" variant="outline">
+              <Button className="capitalize" type="button" variant="outline">
                 Plan: {plan === "all" ? "All" : plan}{" "}
                 <ChevronDown className="ml-2 h-4 w-4" />
               </Button>
@@ -548,7 +543,7 @@ export default function AdminUsersRoute() {
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button className="ml-auto" variant="outline">
+            <Button className="ml-auto" type="button" variant="outline">
               Columns <ChevronDown className="ml-2 h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -572,10 +567,9 @@ export default function AdminUsersRoute() {
 
       {users.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-md border border-dashed py-16 text-center">
-          <h2 className="font-semibold text-xl">No users found</h2>
+          <h2 className="font-semibold text-xl">No members found</h2>
           <p className="text-muted-foreground">
-            Try adjusting your filters or search query to find what you're
-            looking for.
+            Invite teammates from your organisation dashboard or adjust filters.
           </p>
         </div>
       ) : (
@@ -639,6 +633,7 @@ export default function AdminUsersRoute() {
           }}
           size="icon"
           title="Previous"
+          type="button"
           variant="outline"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -655,6 +650,7 @@ export default function AdminUsersRoute() {
           }}
           size="icon"
           title="Next"
+          type="button"
           variant="outline"
         >
           <ChevronRight className="h-4 w-4" />
@@ -679,9 +675,11 @@ function UserActions({
     <div className="flex gap-2">
       {user.subscription?.status === "active" && (
         <Form action="/resources/subscription/cancel" method="POST">
+          <AuthenticityTokenInput />
           <input name="userId" type="hidden" value={user.id} />
           <Button
             size="icon"
+            type="submit"
             variant={dcCancel.doubleCheck ? "destructive" : "outline"}
             {...dcCancel.getButtonProps({
               title: dcCancel.doubleCheck
@@ -695,18 +693,25 @@ function UserActions({
       )}
       {user.active && (
         <Form method="POST">
+          <AuthenticityTokenInput />
           <input name="intent" type="hidden" value="ban" />
           <input name="userId" type="hidden" value={user.id} />
-          <Button size="icon" title="Ban User" variant="secondary">
+          <Button
+            size="icon"
+            title="Ban User"
+            type="submit"
+            variant="secondary"
+          >
             <Ban className="h-4 w-4" />
           </Button>
         </Form>
       )}
       {!user.active && (
         <Form method="POST">
+          <AuthenticityTokenInput />
           <input name="intent" type="hidden" value="unban" />
           <input name="userId" type="hidden" value={user.id} />
-          <Button size="icon" title="Unban User">
+          <Button size="icon" title="Unban User" type="submit">
             <CheckCircle className="h-4 w-4" />
           </Button>
         </Form>

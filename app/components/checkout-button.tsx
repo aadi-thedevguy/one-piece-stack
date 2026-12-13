@@ -1,4 +1,6 @@
 import { Form, useNavigation } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { HoneypotInputs } from "remix-utils/honeypot/react";
 import type { Interval } from "~/constants/index";
 import { Button } from "./ui/button";
 
@@ -33,6 +35,8 @@ export function CheckoutButton({
 
   return (
     <Form action="/plans" method="post">
+      <AuthenticityTokenInput />
+      <HoneypotInputs />
       <input name="planId" type="hidden" value={planId} />
       <input name="interval" type="hidden" value={planInterval} />
       <Button

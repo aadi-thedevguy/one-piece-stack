@@ -5,19 +5,22 @@ import { formatDistanceToNow } from "date-fns";
 import { ClockIcon, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { data, Form, Link } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import { ErrorList } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
-import { Button } from "~/components/ui/button";
+import { buttonVariants } from "~/components/ui/button";
 import { floatingToolbarClassName } from "~/constants/keys.js";
 import { userIdContext } from "~/context.js";
-import { requireUserWithPermission } from "~/lib/auth/auth.server";
+import { trackEvent } from "~/lib/analytics.server";
+import { requireNotePermission } from "~/lib/auth/organisation.server";
 import { cache, cachified } from "~/lib/cache.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { makeTimings } from "~/lib/timing.server";
 import { redirectDocumentWithToast } from "~/lib/toast.server";
-import { useIsPending, useOptionalUser, userHasPermission } from "~/lib/utils";
+import { cn, useIsPending } from "~/lib/utils";
 import type { Route } from "./+types/$noteId.ts";
 
 export async function loader({ context, params }: Route.LoaderArgs) {
@@ -49,11 +52,16 @@ export async function loader({ context, params }: Route.LoaderArgs) {
 
   invariantResponse(note, "Not found", { status: 404 });
 
+  const perms = await requireNotePermission(userId, "read", note.ownerId);
+  const isOwner = note.ownerId === userId;
+  const canDelete = isOwner ? perms.canDeleteOwn : perms.canDeleteAny;
+  const canEdit = isOwner ? perms.canUpdateOwn : perms.canUpdateAny;
+
   const date = new Date(note.updatedAt);
   const timeAgo = formatDistanceToNow(date);
 
   return data(
-    { note, timeAgo },
+    { note, timeAgo, canDelete, canEdit },
     { headers: { "Server-Timing": timings.toString() } }
   );
 }
@@ -68,6 +76,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
 
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const submission = parseWithZod(formData, {
     schema: DeleteFormSchema,
   });
@@ -86,15 +95,16 @@ export async function action({ request, context }: Route.ActionArgs) {
   });
   invariantResponse(note, "Not found", { status: 404 });
 
-  const isOwner = note.ownerId === userId;
-  await requireUserWithPermission(
-    request,
-    isOwner ? "delete:note:own" : "delete:note:any"
-  );
+  await requireNotePermission(userId, "delete", note.ownerId);
 
   await prisma.note.delete({ where: { id: note.id } });
   await cache.delete(`note:${note.id}`);
   await cache.delete(`user-notes:${userId}`);
+  await trackEvent({
+    type: "note.deleted",
+    userId,
+    metadata: { noteId: note.id },
+  });
 
   return redirectDocumentWithToast("/notes", {
     type: "success",
@@ -107,13 +117,8 @@ export default function NoteRoute({
   loaderData,
   actionData,
 }: Route.ComponentProps) {
-  const user = useOptionalUser();
-  const isOwner = user?.id === loaderData.note.ownerId;
-  const canDelete = userHasPermission(
-    user,
-    isOwner ? "delete:note:own" : "delete:note:any"
-  );
-  const displayBar = canDelete || isOwner;
+  const { canDelete, canEdit } = loaderData;
+  const displayBar = canDelete || canEdit;
 
   // Add ref for auto-focusing
   const sectionRef = useRef<HTMLElement>(null);
@@ -150,15 +155,18 @@ export default function NoteRoute({
             {canDelete ? (
               <DeleteNote actionData={actionData} id={loaderData.note.id} />
             ) : null}
-            <Button
-              asChild
-              className="min-[525px]:max-md:aspect-square min-[525px]:max-md:px-0"
-            >
-              <Link className="flex items-center gap-2" to="edit">
+            {canEdit ? (
+              <Link
+                className={cn(
+                  buttonVariants(),
+                  "flex items-center gap-2 min-[525px]:max-md:aspect-square min-[525px]:max-md:px-0"
+                )}
+                to="edit"
+              >
                 <Pencil className="h-4 w-4" />
                 <span className="max-md:hidden">Edit</span>
               </Link>
-            </Button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -181,6 +189,7 @@ export function DeleteNote({
 
   return (
     <Form method="POST" {...getFormProps(form)}>
+      <AuthenticityTokenInput />
       <input name="noteId" type="hidden" value={id} />
       <StatusButton
         className="w-full max-md:aspect-square max-md:px-0"

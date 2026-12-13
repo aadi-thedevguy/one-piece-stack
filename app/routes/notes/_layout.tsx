@@ -5,14 +5,18 @@ import { data, Link, NavLink, Outlet } from "react-router";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import { adminPlaceholderAvatar } from "~/constants/keys.js";
 import { userIdContext } from "~/context.js";
+import { getUserNotePermissions } from "~/lib/auth/organisation.server";
 import { cache, cachified } from "~/lib/cache.server";
 import { prisma } from "~/lib/db.server";
 import { makeTimings } from "~/lib/timing.server";
 import { cn, getUserImgSrc, useOptionalUser } from "~/lib/utils";
-import { requireUserMiddleware } from "~/middleware.server.js";
+import {
+  requireActivePlanMiddleware,
+  requireUserMiddleware,
+} from "~/middleware.server.js";
 import type { Route } from "./+types/_layout.ts";
 
-export const middleware = [requireUserMiddleware];
+export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
 
 export async function loader({ context }: Route.LoaderArgs) {
   const userId = context.get(userIdContext) as string;
@@ -46,10 +50,11 @@ export async function loader({ context }: Route.LoaderArgs) {
 
   invariantResponse(owner, "Owner not found", { status: 404 });
 
-  const isAdmin = owner.roles.some(({ name }) => name === "admin");
+  const notePermissions = await getUserNotePermissions(userId);
+  const isAdmin = owner.roles.some(({ name }) => name === "superadmin");
 
   return data(
-    { owner, isAdmin },
+    { owner, isAdmin, canCreateNote: notePermissions.canCreate },
     { headers: { "Server-Timing": timings.toString() } }
   );
 }
@@ -91,7 +96,7 @@ export default function NotesRoute({ loaderData }: Route.ComponentProps) {
               </h1>
             </Link>
             <ul className="overflow-y-auto overflow-x-hidden pb-12">
-              {isOwner ? (
+              {isOwner && loaderData.canCreateNote ? (
                 <li className="p-1 pr-0">
                   <NavLink
                     className={({ isActive }) =>

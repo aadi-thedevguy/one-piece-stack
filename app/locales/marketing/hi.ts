@@ -1,5 +1,3 @@
-import type { marketingEn } from "./en";
-
 export const marketingHi = {
   "marketing.tagline": "अपना SaaS तेज़ी से शिप करें।",
   "marketing.home.arrowHint": "कोड सिर्फ़ 3 मिनट में",
@@ -88,6 +86,4 @@ export const marketingHi = {
 
   "marketing.valueProp.placeholder": "मूल्य प्रस्ताव",
   "marketing.whyThis.placeholder": "यह स्टैक क्यों",
-} satisfies Record<keyof typeof marketingEn, string>;
-
-export default marketingHi;
+} as const;

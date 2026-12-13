@@ -9,16 +9,20 @@ import {
   Lock,
   Mail,
   MoreHorizontal,
+  Trash2,
   Unlock,
 } from "lucide-react";
 import { Img } from "openimg/react";
-import { data, Link, useFetcher } from "react-router";
+import { data, Form, Link, useFetcher } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
-import { Button } from "~/components/ui/button";
+import { buttonVariants } from "~/components/ui/button";
 import {
   adminPlaceholderAvatar,
+  deleteDataActionIntent,
+  placeholderAvatar,
   profileUpdateActionIntent,
   sessionKey,
   signOutOfSessionsActionIntent,
@@ -26,8 +30,14 @@ import {
 import { userIdContext } from "~/context";
 import { requireUserId } from "~/lib/auth/auth.server";
 import { authSessionStorage } from "~/lib/auth/session.server";
+import { cache } from "~/lib/cache.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
-import { getUserImgSrc, useDoubleCheck } from "~/lib/utils";
+import { ORG_ROLE_OWNER } from "~/lib/organisation";
+import { cancelSubscription } from "~/lib/payment.server";
+import { redirectWithToast } from "~/lib/toast.server";
+import { deleteProfileImage } from "~/lib/upload.server";
+import { cn, getUserImgSrc, useDoubleCheck, useIsPending } from "~/lib/utils";
 import { NameSchema, UsernameSchema } from "~/lib/validations/user-validation";
 import type { Route } from "./+types";
 import { twoFAVerificationType } from "./two-factor/_layout";
@@ -59,6 +69,11 @@ export async function loader({ context }: Route.LoaderArgs) {
           name: true,
         },
       },
+      organisationMemberships: {
+        select: {
+          role: { select: { name: true } },
+        },
+      },
       _count: {
         select: {
           sessions: {
@@ -70,7 +85,7 @@ export async function loader({ context }: Route.LoaderArgs) {
       },
     },
   });
-  const isAdmin = user.roles.some((role) => role.name === "admin");
+  const isAdmin = user.roles.some((role) => role.name === "superadmin");
 
   const [twoFactorVerification, password] = await Promise.all([
     prisma.verification.findUnique({
@@ -86,6 +101,9 @@ export async function loader({ context }: Route.LoaderArgs) {
   return {
     user,
     isAdmin,
+    ownsOrganisation: user.organisationMemberships.some(
+      (membership) => membership.role.name === ORG_ROLE_OWNER
+    ),
     hasPassword: Boolean(password),
     isTwoFactorEnabled: Boolean(twoFactorVerification),
   };
@@ -100,6 +118,7 @@ interface ProfileActionArgs {
 export async function action({ request }: Route.ActionArgs) {
   const userId = await requireUserId(request);
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const intent = formData.get("intent");
   switch (intent) {
     case profileUpdateActionIntent: {
@@ -107,6 +126,9 @@ export async function action({ request }: Route.ActionArgs) {
     }
     case signOutOfSessionsActionIntent: {
       return signOutOfSessionsAction({ request, userId, formData });
+    }
+    case deleteDataActionIntent: {
+      return deleteDataAction({ request, userId, formData });
     }
     default: {
       throw new Response(`Invalid intent "${intent}"`, { status: 400 });
@@ -137,20 +159,18 @@ export default function EditUserProfile({ loaderData }: Route.ComponentProps) {
               width={832}
             />
           )}
-          <Button
-            asChild
-            className="absolute top-3 -right-3 flex size-10 items-center justify-center rounded-full p-0"
-            variant="outline"
+          <Link
+            aria-label="Change profile photo"
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "absolute top-3 -right-3 flex size-10 items-center justify-center rounded-full p-0"
+            )}
+            preventScrollReset
+            title="Change profile photo"
+            to="photo"
           >
-            <Link
-              aria-label="Change profile photo"
-              preventScrollReset
-              title="Change profile photo"
-              to="photo"
-            >
-              <Camera className="h-4 w-4" />
-            </Link>
-          </Button>
+            <Camera className="h-4 w-4" />
+          </Link>
         </div>
       </div>
       <UpdateProfile loaderData={loaderData} />
@@ -202,6 +222,7 @@ export default function EditUserProfile({ loaderData }: Route.ComponentProps) {
           </Link>
         </div>
         <SignOutOfSessions loaderData={loaderData} />
+        <DeleteData ownsOrganisation={loaderData.ownsOrganisation} />
       </div>
     </div>
   );
@@ -269,6 +290,7 @@ function UpdateProfile({
 
   return (
     <fetcher.Form method="POST" {...getFormProps(form)}>
+      <AuthenticityTokenInput />
       <div className="grid grid-cols-6 gap-x-10">
         <Field
           className="col-span-3"
@@ -337,6 +359,7 @@ function SignOutOfSessions({
     <div>
       {otherSessionsCount ? (
         <fetcher.Form method="POST">
+          <AuthenticityTokenInput />
           <StatusButton
             {...dc.getButtonProps({
               type: "submit",
@@ -366,6 +389,148 @@ function SignOutOfSessions({
           <span>This is your only session</span>
         </div>
       )}
+    </div>
+  );
+}
+
+async function deleteDataAction({ request, userId }: ProfileActionArgs) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      organisationId: true,
+      organisation: {
+        select: {
+          _count: { select: { members: true } },
+        },
+      },
+      image: { select: { objectKey: true } },
+      subscription: { select: { id: true, status: true } },
+      organisationMemberships: {
+        select: {
+          organisationId: true,
+          role: { select: { name: true } },
+          organisation: {
+            select: {
+              _count: { select: { members: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  invariantResponse(user, "User not found", { status: 404 });
+
+  const orgIdsToDelete = new Set<string>();
+  for (const membership of user.organisationMemberships) {
+    if (
+      membership.role.name === ORG_ROLE_OWNER ||
+      membership.organisation._count.members <= 1
+    ) {
+      orgIdsToDelete.add(membership.organisationId);
+    }
+  }
+  if (
+    user.organisationId &&
+    user.organisation &&
+    user.organisation._count.members <= 1
+  ) {
+    orgIdsToDelete.add(user.organisationId);
+  }
+
+  if (
+    user.subscription &&
+    (user.subscription.status === "active" ||
+      user.subscription.status === "trialing")
+  ) {
+    try {
+      await cancelSubscription(user.subscription.id);
+    } catch {
+      // Do not block account deletion if billing provider request fails.
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (orgIdsToDelete.size > 0) {
+      await tx.organisation.deleteMany({
+        where: { id: { in: [...orgIdsToDelete] } },
+      });
+    }
+    await tx.user.delete({ where: { id: userId } });
+  });
+
+  if (
+    user.image?.objectKey &&
+    user.image.objectKey !== placeholderAvatar &&
+    user.image.objectKey !== adminPlaceholderAvatar
+  ) {
+    try {
+      await deleteProfileImage(user.image.objectKey);
+    } catch {
+      // Ignore storage cleanup errors after user deletion.
+    }
+  }
+
+  await cache.delete(`user-notes:${userId}`);
+
+  const authSession = await authSessionStorage.getSession(
+    request.headers.get("cookie")
+  );
+
+  return redirectWithToast(
+    "/",
+    {
+      type: "success",
+      title: "Account deleted",
+      description:
+        orgIdsToDelete.size > 0
+          ? "Your account and organisation have been deleted."
+          : "Your account has been deleted.",
+    },
+    {
+      headers: {
+        "set-cookie": await authSessionStorage.destroySession(authSession),
+      },
+    }
+  );
+}
+
+function DeleteData({ ownsOrganisation }: { ownsOrganisation: boolean }) {
+  const dc = useDoubleCheck();
+  const isPending = useIsPending({
+    formAction: "/settings/profile",
+  });
+
+  return (
+    <div className="space-y-2 border-destructive/30 border-t pt-6">
+      <Form method="POST">
+        <AuthenticityTokenInput />
+        <StatusButton
+          {...dc.getButtonProps({
+            type: "submit",
+            name: "intent",
+            value: deleteDataActionIntent,
+          })}
+          status={isPending ? "pending" : "idle"}
+          variant="destructive"
+        >
+          <div className="flex items-center gap-1">
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+            <span>
+              {dc.doubleCheck
+                ? "Are you sure you want to delete your account?"
+                : "Delete all your data"}
+            </span>
+          </div>
+        </StatusButton>
+      </Form>
+      {ownsOrganisation ? (
+        <p className="text-muted-foreground text-xs">
+          Deleting your account will permanently delete your organisation and
+          workspace data as well.
+        </p>
+      ) : null}
     </div>
   );
 }

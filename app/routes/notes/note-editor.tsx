@@ -7,6 +7,7 @@ import {
 } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import { Form } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { z } from "zod";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import { ErrorList, Field, TextareaField } from "~/components/layout/forms";
@@ -40,7 +41,7 @@ export function NoteEditor({
     id: "note-editor",
     constraint: getZodConstraint(NoteEditorSchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: NoteEditorSchema });
     },
     defaultValue: {
@@ -58,6 +59,7 @@ export function NoteEditor({
           {...getFormProps(form)}
           encType="multipart/form-data"
         >
+          <AuthenticityTokenInput />
           {/*
 					This hidden submit button is here to ensure that when the user hits
 					"enter" on an input field, the primary form function is submitted

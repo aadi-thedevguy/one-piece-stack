@@ -24,6 +24,7 @@ function Footer({ children }: { children: React.ReactNode }) {
     { label: t("footer.home"), href: "/" },
     { label: t("footer.pricing"), href: "/plans" },
     { label: t("footer.profile"), href: "/my-profile" },
+    { label: t("nav.contact"), href: "/contact" },
   ];
   const legal = [
     { label: t("footer.tos"), href: "/tos" },
@@ -33,8 +34,8 @@ function Footer({ children }: { children: React.ReactNode }) {
   return (
     <footer className="mt-24 border-border border-t bg-secondary">
       <div className="mx-auto flex max-w-(--breakpoint-xl) flex-wrap gap-8 px-4 py-20 md:px-8 lg:justify-between lg:gap-0 lg:py-25">
-        <div className="w-1/2 lg:w-1/4">
-          {children}
+        <div className="w-full sm:w-1/2 lg:w-1/4">
+          <div className="flex flex-wrap items-center gap-3">{children}</div>
 
           <p className="mt-5 mb-10">
             &copy; {new Date().getFullYear()}{" "}
@@ -48,13 +49,6 @@ function Footer({ children }: { children: React.ReactNode }) {
             </a>{" "}
             {t("footer.rights")}
           </p>
-
-          <p className="mb-1.5 text-card-foreground uppercase tracking-[5px]">
-            {t("footer.contact")}
-          </p>
-          <Link className={buttonVariants({ variant: "link" })} to="/contact">
-            <span className="text-xl">{t("footer.contactUs")}</span>
-          </Link>
         </div>
 
         <div className="flex w-full flex-col gap-8 md:flex-row md:justify-between md:gap-0 lg:w-2/3 xl:w-7/12">

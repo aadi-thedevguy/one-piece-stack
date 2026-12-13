@@ -76,17 +76,17 @@ export function AnalyticsCharts({
   eventBreakdown,
 }: AnalyticsChartsProps) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card className="shadow-none">
+    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+      <Card className="min-w-0 overflow-hidden shadow-none">
         <CardHeader className="border-border border-b pb-4">
           <CardTitle className="text-base">User signups</CardTitle>
           <CardDescription>
             New accounts over the selected range
           </CardDescription>
         </CardHeader>
-        <CardContent className="pt-5">
+        <CardContent className="min-w-0 pt-5">
           <ChartContainer
-            className="h-[260px] w-full"
+            className="aspect-auto h-65 w-full min-w-0"
             config={signupChartConfig}
           >
             <AreaChart accessibilityLayer data={signupSeries}>
@@ -97,7 +97,12 @@ export function AnalyticsCharts({
                 tickLine={false}
                 tickMargin={8}
               />
-              <YAxis allowDecimals={false} axisLine={false} tickLine={false} />
+              <YAxis
+                allowDecimals={false}
+                axisLine={false}
+                tickLine={false}
+                width={36}
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Area
                 dataKey="signups"
@@ -111,16 +116,16 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
-      <Card className="shadow-none">
+      <Card className="min-w-0 overflow-hidden shadow-none">
         <CardHeader className="border-border border-b pb-4">
           <CardTitle className="text-base">Subscription status</CardTitle>
           <CardDescription>
             Breakdown by current subscription status
           </CardDescription>
         </CardHeader>
-        <CardContent className="pt-5">
+        <CardContent className="min-w-0 pt-5">
           <ChartContainer
-            className="h-[260px] w-full"
+            className="aspect-auto h-65 w-full min-w-0"
             config={statusChartConfig}
           >
             <PieChart>
@@ -161,15 +166,18 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
-      <Card className="shadow-none">
+      <Card className="min-w-0 overflow-hidden shadow-none">
         <CardHeader className="border-border border-b pb-4">
           <CardTitle className="text-base">Plan distribution</CardTitle>
           <CardDescription>
             Users by plan (includes unsubscribed)
           </CardDescription>
         </CardHeader>
-        <CardContent className="pt-5">
-          <ChartContainer className="h-[260px] w-full" config={planChartConfig}>
+        <CardContent className="min-w-0 pt-5">
+          <ChartContainer
+            className="aspect-auto h-65 w-full min-w-0"
+            config={planChartConfig}
+          >
             <BarChart accessibilityLayer data={planBreakdown}>
               <CartesianGrid vertical={false} />
               <XAxis
@@ -178,7 +186,12 @@ export function AnalyticsCharts({
                 tickLine={false}
                 tickMargin={8}
               />
-              <YAxis allowDecimals={false} axisLine={false} tickLine={false} />
+              <YAxis
+                allowDecimals={false}
+                axisLine={false}
+                tickLine={false}
+                width={36}
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Bar dataKey="count" fill="var(--color-count)" radius={6} />
             </BarChart>
@@ -186,14 +199,14 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
-      <Card className="shadow-none">
+      <Card className="min-w-0 overflow-hidden shadow-none">
         <CardHeader className="border-border border-b pb-4">
           <CardTitle className="text-base">Tracked events</CardTitle>
           <CardDescription>Event volume by type in range</CardDescription>
         </CardHeader>
-        <CardContent className="pt-5">
+        <CardContent className="min-w-0 pt-5">
           <ChartContainer
-            className="h-[260px] w-full"
+            className="aspect-auto h-65 w-full min-w-0"
             config={eventChartConfig}
           >
             <BarChart
@@ -208,7 +221,7 @@ export function AnalyticsCharts({
                 dataKey="type"
                 tickLine={false}
                 type="category"
-                width={120}
+                width={96}
               />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Bar dataKey="count" fill="var(--color-count)" radius={6} />

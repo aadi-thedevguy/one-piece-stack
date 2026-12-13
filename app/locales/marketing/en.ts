@@ -96,5 +96,3 @@ export const marketingEn = {
   "marketing.valueProp.placeholder": "Value proposition",
   "marketing.whyThis.placeholder": "Why this stack",
 } as const;
-
-export default marketingEn;

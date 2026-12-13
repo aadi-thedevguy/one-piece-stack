@@ -1,7 +1,9 @@
+import { ArrowLeftIcon } from "lucide-react";
 import { Link } from "react-router";
 import { CopyPageMenu } from "~/components/content/copy-page-menu";
-import { Button } from "~/components/ui/button";
+import { buttonVariants } from "~/components/ui/button";
 import { formatArticleMarkdownForLlms } from "~/lib/content/articles";
+import { cn } from "~/lib/utils";
 
 interface ArticlePageProps {
   description?: string;
@@ -31,13 +33,16 @@ export function ArticlePage({
       <div className="mx-auto max-w-[72ch] pt-8 sm:pt-10">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-border/60 border-b pb-6">
           {showBackLink ? (
-            <Button
-              asChild
-              className="h-auto px-0 text-muted-foreground"
-              variant="link"
+            <Link
+              className={cn(
+                buttonVariants({ variant: "link" }),
+                "h-auto px-0 text-muted-foreground"
+              )}
+              to="/"
             >
-              <Link to="/">← Back</Link>
-            </Button>
+              <ArrowLeftIcon aria-hidden="true" className="size-4" />
+              Go Back
+            </Link>
           ) : (
             <span className="text-muted-foreground text-sm">Legal</span>
           )}

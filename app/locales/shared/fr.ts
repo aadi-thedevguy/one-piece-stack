@@ -1,5 +1,3 @@
-import type { sharedEn } from "./en";
-
 export const sharedFr = {
   "nav.home": "Accueil",
   "nav.pricing": "Tarifs",
@@ -11,8 +9,6 @@ export const sharedFr = {
   "footer.quickLinks": "Liens rapides",
   "footer.legal": "Mentions légales",
   "footer.socials": "Réseaux",
-  "footer.contact": "Contact",
-  "footer.contactUs": "Nous contacter",
   "footer.rights": "Tous droits réservés",
   "footer.home": "Accueil",
   "footer.pricing": "Tarifs",
@@ -23,6 +19,4 @@ export const sharedFr = {
   "locale.hi": "हिन्दी",
   "locale.fr": "Français",
   "locale.es": "Español",
-} satisfies Record<keyof typeof sharedEn, string>;
-
-export default sharedFr;
+} as const;

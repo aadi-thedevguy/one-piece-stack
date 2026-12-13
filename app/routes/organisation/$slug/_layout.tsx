@@ -6,24 +6,29 @@ import { Link, NavLink, Outlet } from "react-router";
 import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
 import { Badge } from "~/components/ui/badge";
 import { requireOrgMember } from "~/lib/auth/organisation.server";
+import { getOrganisationBillingStateByOrgId } from "~/lib/billing.server";
 import { prisma } from "~/lib/db.server";
 import {
   formatOrgRoleLabel,
   getOrganisationSeatSummary,
+  ORG_ROLE_OWNER,
 } from "~/lib/organisation";
 import {
   activePendingInviteWhere,
   expireStaleOrganisationInvites,
 } from "~/lib/organisation.server";
 import { cn } from "~/lib/utils";
-import { requireUserMiddleware } from "~/middleware.server";
+import {
+  requireActivePlanMiddleware,
+  requireUserMiddleware,
+} from "~/middleware.server";
 import type { Route } from "./+types/_layout";
 
 export const handle: SEOHandle = {
   getSitemapEntries: () => null,
 };
 
-export const middleware = [requireUserMiddleware];
+export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const slug = params.slug;
@@ -32,44 +37,40 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   await expireStaleOrganisationInvites(context.organisation.id);
 
-  const [memberCount, pendingInviteCount, memberships] = await Promise.all([
+  const [memberCount, pendingInviteCount, billingState] = await Promise.all([
     prisma.organisationMember.count({
       where: { organisationId: context.organisation.id },
     }),
     prisma.organisationInvite.count({
       where: activePendingInviteWhere(context.organisation.id),
     }),
-    prisma.organisationMember.findMany({
-      where: { userId: context.userId },
-      select: {
-        organisation: { select: { name: true, slug: true } },
-        role: { select: { name: true } },
-      },
-      orderBy: { organisation: { name: "asc" } },
-    }),
+    getOrganisationBillingStateByOrgId(context.organisation.id),
   ]);
 
   const seats = getOrganisationSeatSummary({
     memberCount,
     pendingInviteCount,
-    maxSeats: context.organisation.maxSeats,
+    maxSeats: billingState?.maxSeats ?? context.organisation.maxSeats,
   });
 
   return {
     organisation: context.organisation,
-    roleName: context.membership.role.name,
+    roleName: context.membership?.role.name ?? null,
+    isSuperadmin: context.isSuperadmin,
+    billingState,
     seats,
-    memberships,
   };
 }
 
 export default function OrganisationLayout({
   loaderData,
 }: Route.ComponentProps) {
-  const { organisation, roleName, seats, memberships } = loaderData;
+  const { organisation, roleName, isSuperadmin, billingState, seats } =
+    loaderData;
   const seatLabel = seats.isLimited
     ? `${seats.seatsUsed} / ${seats.maxSeats} seats`
     : `${seats.memberCount} members · unlimited seats`;
+  const isOwner = roleName === ORG_ROLE_OWNER;
 
   return (
     <div className="container mx-auto max-w-6xl py-8">
@@ -80,9 +81,13 @@ export default function OrganisationLayout({
               <Building2 className="h-4 w-4" />
               <Link
                 className="underline-offset-4 hover:underline"
-                to="/onboarding/organisation"
+                to={
+                  isSuperadmin
+                    ? "/superadmin/organizations"
+                    : `/organisation/${organisation.slug}/dashboard`
+                }
               >
-                Organisations
+                {isSuperadmin ? "Superadmin Organisations" : "Organisation"}
               </Link>
               <span>/</span>
               <span>{organisation.slug}</span>
@@ -91,7 +96,28 @@ export default function OrganisationLayout({
               <h1 className="font-bold text-3xl tracking-tight">
                 {organisation.name}
               </h1>
-              <OrganisationRoleBadge roleName={roleName} />
+              {roleName ? (
+                <OrganisationRoleBadge roleName={roleName} />
+              ) : (
+                <Badge variant="secondary">Superadmin View</Badge>
+              )}
+              {billingState ? (
+                <Badge
+                  variant={
+                    billingState.isExpired
+                      ? "destructive"
+                      : billingState.isPaid
+                        ? "default"
+                        : "outline"
+                  }
+                >
+                  {billingState.isPaid
+                    ? `${billingState.planName} Plan`
+                    : billingState.isTrial
+                      ? `Free Trial · ${billingState.daysRemaining}d left`
+                      : "Trial Expired"}
+                </Badge>
+              ) : null}
             </div>
             <p className="flex flex-wrap items-center gap-3 text-muted-foreground text-sm">
               <span className="inline-flex items-center gap-1.5">
@@ -99,43 +125,13 @@ export default function OrganisationLayout({
                 Team members {seats.memberCount}
               </span>
               <Badge variant="outline">{seatLabel}</Badge>
-              <span>Your role: {formatOrgRoleLabel(roleName)}</span>
+              <span>
+                {roleName
+                  ? `Your role: ${formatOrgRoleLabel(roleName)}`
+                  : "Access: Platform Superadmin"}
+              </span>
             </p>
           </div>
-
-          {memberships.length > 1 ? (
-            <div className="min-w-[220px] space-y-2">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-                Switch organisation
-              </p>
-              <ul className="space-y-1">
-                {memberships.map((membership) => {
-                  const isActive =
-                    membership.organisation.slug === organisation.slug;
-                  return (
-                    <li key={membership.organisation.slug}>
-                      <Link
-                        className={cn(
-                          "flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors",
-                          isActive
-                            ? "border-foreground/20 bg-muted"
-                            : "hover:bg-muted/60"
-                        )}
-                        to={`/organisation/${membership.organisation.slug}/dashboard`}
-                      >
-                        <span className="font-medium">
-                          {membership.organisation.name}
-                        </span>
-                        <OrganisationRoleBadge
-                          roleName={membership.role.name}
-                        />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
         </div>
 
         <nav
@@ -148,9 +144,19 @@ export default function OrganisationLayout({
           >
             Members & roles
           </OrgNavLink>
-          <OrgNavLink end to="/onboarding/organisation">
-            All organisations
+          {isOwner ? (
+            <OrgNavLink end to="/admin/dashboard">
+              Admin user management
+            </OrgNavLink>
+          ) : null}
+          <OrgNavLink end to="/plans">
+            Plans & seats
           </OrgNavLink>
+          {isSuperadmin ? (
+            <OrgNavLink end to="/superadmin/organizations">
+              All organisations
+            </OrgNavLink>
+          ) : null}
         </nav>
       </div>
       <Outlet />
