@@ -10,6 +10,7 @@ export const verifiedTimeKey = "verified-time";
 export const rememberKey = "remember";
 export const profileUpdateActionIntent = "update-profile";
 export const signOutOfSessionsActionIntent = "sign-out-of-sessions";
+export const deleteDataActionIntent = "delete-data";
 export const placeholderAvatar =
   "https://api.dicebear.com/9.x/adventurer/svg?seed=Oliver";
 export const adminPlaceholderAvatar = "https://adityakhare.com/images/icon.png";

@@ -4,5 +4,3 @@
 export const saasEn = {
   "saas.dashboard": "Dashboard",
 } as const;
-
-export default saasEn;

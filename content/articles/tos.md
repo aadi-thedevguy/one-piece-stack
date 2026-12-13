@@ -1,46 +1,91 @@
 ---
 title: Terms of Service
-description: Terms that govern use of One Piece App services
+description: Terms governing access to and use of One Piece Stack accounts, organisations, and subscriptions.
 ---
 
-**Last updated: January 16, 2024**
+**Effective Date:** December 13, 2026  
+**Last Updated:** December 13, 2026
 
-These Terms of Service (“Terms”) govern your access to and use of One Piece App (“we”, “our,” or “us”) and the products and services we provide (the “Services”).
+These Terms of Service (**"Terms"**) form a binding agreement between you (and, where applicable, the organisation you represent) and **One Piece Stack** ("we", "our", or "us"), governing your access to and use of our website, web application, APIs, and related services (the **"Services"**).
 
-By accessing or using the Services, you agree to be bound by these Terms. If you do not agree, do not use the Services.
+By creating an account, accepting a workspace invitation, or using the Services, you agree to these Terms and acknowledge our [Privacy Policy](/privacy) and [Cookie Policy](/cookie). If you do not agree, do not use the Services.
 
-## 1. Accounts
+---
 
-You are responsible for maintaining the confidentiality of your account credentials and for all activity that occurs under your account. You must provide accurate information and promptly update it as needed.
+## 1. Eligibility & Account Registration
 
-## 2. Acceptable use
+- You must provide accurate, complete registration information and keep your account email up to date.
+- You are responsible for safeguarding your credentials—including your password, connected OAuth accounts, Two-Factor Authentication (2FA) tokens, and WebAuthn passkeys—and for all activity occurring under your account.
+- Notify us promptly via our [Contact page](/contact) or at [email@adityakhare.com](mailto:email@adityakhare.com) if you suspect unauthorized access to your account.
 
-You agree not to misuse the Services, including by attempting to disrupt, reverse engineer, or access them in unauthorized ways, or by using them to violate applicable law.
+---
 
-## 3. Payments and subscriptions
+## 2. Organisations, Roles & Seats
 
-If you purchase a paid plan, you authorize us and our payment providers to charge the fees described at checkout. Fees are non-refundable except where required by law or expressly stated otherwise.
+One Piece Stack enables multi-tenant collaboration through **Organisations**:
+- **Workspace authority:** If you create an organisation or accept an invitation to join one, you authorise that organisation's owners and permitted administrators (`owner`, `org-admin`, or roles granted relevant tenant permissions) to manage workspace settings, seat capacity (`maxSeats`), role permissions, invitations, and your membership within that organisation.
+- **Seat limits & invitations:** Invitations are issued to a specific email address, carry an expiration time, and count toward active workspace seat limits while pending. Owners and administrators must only invite individuals authorized to access that organisation.
+- **Last owner protection:** Each organisation must retain at least one owner to preserve administrative continuity.
 
-## 4. Analytics and event tracking
+---
 
-We use limited first-party product analytics (such as sign-up, login, and subscription webhook events) to operate and improve the Services. Event tracking is disclosed in our Privacy Policy, is enabled by default, and may be disabled by a platform admin from the admin dashboard. Organisation or admin operators may request that tracking be turned off for their deployment.
+## 3. Subscriptions, Billing & Cancellations
 
-## 5. Intellectual property
+- **Payment processing:** Paid plans and checkouts are processed through **Dodo Payments** (acting as Merchant of Record / billing provider). By purchasing a subscription, you agree to provide valid payment information and authorize recurring charges according to the plan and billing interval selected at checkout.
+- **Taxes & pricing:** Applicable taxes, currency conversion, and pricing terms presented during Dodo Payments checkout apply to your purchase.
+- **Cancellations & refunds:** You may cancel your subscription through billing/account controls. Unless otherwise required by applicable law, fees already billed for the current period are non-refundable, and access continues until the end of the active billing cycle or as updated via billing webhooks.
+- **Failed payments or misuse:** We reserve the right to downgrade, suspend, or cancel subscriptions where payment fails, disputes/chargebacks occur, or an account is deactivated for violating these Terms.
 
-The Services and related content are owned by us or our licensors. These Terms do not grant you ownership of any intellectual property rights in the Services.
+---
 
-## 6. Disclaimer
+## 4. Acceptable Use
 
-The Services are provided “as is” without warranties of any kind, to the fullest extent permitted by law.
+You agree not to:
+1. Use the Services in violation of any applicable local, national, or international law or regulation.
+2. Attempt to bypass authentication, CSRF protections, rate limits, tenant isolation boundaries, or role-based access controls.
+3. Probe, scan, reverse-engineer, overload, or disrupt the Services or underlying infrastructure (including storage buckets, background job queues, or webhooks).
+4. Upload malicious files, distribute spam via workspace invitations or support forms, or infringe third-party intellectual property or privacy rights.
 
-## 7. Limitation of liability
+We may suspend or deactivate accounts (`active: false`) and cancel associated subscriptions if we reasonably determine a violation of this section threatens the security or availability of the Services.
 
-To the fullest extent permitted by law, we are not liable for indirect, incidental, special, consequential, or punitive damages arising from your use of the Services.
+---
 
-## 8. Changes
+## 5. User Content & Uploaded Assets
 
-We may update these Terms from time to time. The “Last updated” date indicates when these Terms were last revised. Continued use of the Services after changes become effective constitutes acceptance of the updated Terms.
+- You retain ownership of content and files (such as profile avatars and workspace details) that you submit to the Services.
+- You grant us a limited, non-exclusive license to host, store (including in S3-compatible storage), process, display, and transmit your content solely as needed to operate and improve the Services.
+- You represent that you have all necessary rights to any content or files you upload and that doing so does not violate third-party rights.
 
-## 9. Contact
+---
 
-Questions about these Terms can be sent to [email@adityakhare.com](mailto:email@adityakhare.com)
+## 6. First-Party Product Analytics
+
+As disclosed in our [Privacy Policy](/privacy), we may record limited first-party product analytics events (such as sign-ups, logins, and subscription lifecycle webhooks) to keep the Services reliable and understand product usage. Event tracking is enabled by default and can be disabled platform-wide by a platform administrator from the admin dashboard.
+
+---
+
+## 7. Intellectual Property
+
+Except for user-provided content and open-source components licensed under their respective licenses, the Services, design, trademarks, and proprietary materials belong to One Piece Stack or its licensors and are protected by applicable intellectual property laws.
+
+---
+
+## 8. Disclaimers & Limitation of Liability
+
+- **As-is service:** To the fullest extent permitted by law, the Services are provided **"as is"** and **"as available"**, without warranties of any kind, whether express, implied, or statutory (including merchantability, fitness for a particular purpose, or non-infringement).
+- **Liability cap:** To the maximum extent permitted by law, neither One Piece Stack nor its contributors or suppliers will be liable for any indirect, incidental, special, consequential, or punitive damages, or for loss of profits, revenue, data, or goodwill arising out of or relating to your use of the Services.
+
+---
+
+## 9. Termination & Changes to Terms
+
+- You may stop using the Services at any time. Sections that by nature should survive termination (such as Acceptable Use, Intellectual Property, Disclaimers, and Limitation of Liability) remain in effect.
+- We may revise these Terms periodically. Updated Terms take effect when posted with an updated **"Last Updated"** date. Continued use of the Services after changes are posted constitutes acceptance of the revised Terms.
+
+---
+
+## 10. Contact
+
+Questions about these Terms can be sent through:
+- **Email:** [email@adityakhare.com](mailto:email@adityakhare.com)
+- **Web:** [Contact Us](/contact)

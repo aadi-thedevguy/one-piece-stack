@@ -1,4 +1,9 @@
-import { getFormProps, getInputProps, useForm } from "@conform-to/react";
+import {
+  getFormProps,
+  getInputProps,
+  type Intent,
+  useForm,
+} from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { startAuthentication } from "@simplewebauthn/browser";
@@ -48,7 +53,7 @@ export async function action({ request }: Route.ActionArgs) {
   await validateCSRF(formData, request.headers);
   checkHoneypot(formData);
   const submission = await parseWithZod(formData, {
-    schema: (intent) =>
+    schema: (intent: Intent | null) =>
       LoginFormSchema.transform(async (data, ctx) => {
         if (intent !== null) return { ...data, session: null };
 
@@ -93,7 +98,7 @@ export default function LoginPage({ actionData }: Route.ComponentProps) {
     constraint: getZodConstraint(LoginFormSchema),
     defaultValue: { redirectTo },
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: LoginFormSchema });
     },
     shouldRevalidate: "onBlur",

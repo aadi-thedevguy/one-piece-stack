@@ -4,7 +4,10 @@ import { createId as cuid } from "@paralleldrive/cuid2";
 import { data } from "react-router";
 import { z } from "zod";
 import { userIdContext } from "~/context";
+import { trackEvent } from "~/lib/analytics.server";
+import { requireNotePermission } from "~/lib/auth/organisation.server";
 import { cache } from "~/lib/cache.server";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { redirectDocumentWithToast } from "~/lib/toast.server";
 import type { Route } from "./+types/new";
@@ -17,14 +20,17 @@ import {
 export async function loader({ context }: Route.LoaderArgs) {
   const userId = context.get(userIdContext) as string;
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
+  await requireNotePermission(userId, "create");
   return {};
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = context.get(userIdContext) as string;
   invariantResponse(Boolean(userId), "Unauthorized", { status: 401 });
+  await requireNotePermission(userId, "create");
 
   const formData = await request.formData();
+  await validateCSRF(formData, request.headers);
   const submission = await parseWithZod(formData, {
     schema: NoteEditorSchema.superRefine(async (data, ctx) => {
       if (!data.id) return;
@@ -74,6 +80,11 @@ export async function action({ request, context }: Route.ActionArgs) {
   });
 
   await cache.delete(`user-notes:${userId}`);
+  await trackEvent({
+    type: "note.created",
+    userId,
+    metadata: { noteId: updatedNote.id },
+  });
 
   return redirectDocumentWithToast(`/notes/${updatedNote.id}`, {
     type: "success",

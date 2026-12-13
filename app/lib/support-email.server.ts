@@ -14,14 +14,14 @@ export async function resolveSupportEmail(): Promise<string> {
     return configured;
   }
 
-  const admin = await prisma.user.findFirst({
-    where: { roles: { some: { name: "admin", scope: "platform" } } },
+  const superadmin = await prisma.user.findFirst({
+    where: { roles: { some: { name: "superadmin", scope: "platform" } } },
     select: { email: true },
     orderBy: { createdAt: "asc" },
   });
 
-  if (admin?.email) {
-    return admin.email;
+  if (superadmin?.email) {
+    return superadmin.email;
   }
 
   return process.env.EMAIL_FROM;

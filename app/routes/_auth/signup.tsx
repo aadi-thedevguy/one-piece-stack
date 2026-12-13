@@ -3,6 +3,7 @@ import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Fragment } from "react/jsx-runtime";
 import { data, Form, redirect, useSearchParams } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { z } from "zod";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
@@ -10,6 +11,7 @@ import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
 import { SignupEmail } from "~/components/mails/signup-email.js";
 import { ProviderConnectionForm } from "~/lib/auth/connections";
+import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { sendEmail } from "~/lib/email.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
@@ -32,7 +34,7 @@ export const middleware = [requireAnonymousMiddleware];
 
 export async function action({ request }: Route.ActionArgs) {
   const formData = await request.formData();
-  // await validateCSRF(formData, request.headers);
+  await validateCSRF(formData, request.headers);
   checkHoneypot(formData);
 
   const submission = await parseWithZod(formData, {
@@ -98,7 +100,7 @@ export default function SignupRoute({ actionData }: Route.ComponentProps) {
     id: "signup-form",
     constraint: getZodConstraint(SignupSchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       const result = parseWithZod(formData, { schema: SignupSchema });
       return result;
     },
@@ -115,7 +117,7 @@ export default function SignupRoute({ actionData }: Route.ComponentProps) {
       </div>
       <div className="mx-auto mt-16 min-w-full max-w-sm sm:min-w-92">
         <Form method="POST" {...getFormProps(form)}>
-          {/* <AuthenticityTokenInput /> */}
+          <AuthenticityTokenInput />
           <HoneypotInputs />
           <Field
             errors={fields.email.errors}

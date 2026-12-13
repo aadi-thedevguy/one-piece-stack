@@ -3,6 +3,7 @@ import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { data, Form, redirect } from "react-router";
 import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import { ErrorList, Field } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
@@ -12,6 +13,7 @@ import {
 } from "~/lib/auth/auth.server";
 import { verifySessionStorage } from "~/lib/auth/verification.server";
 import { validateCSRF } from "~/lib/csrf.server.js";
+import { checkHoneypot } from "~/lib/honeypot.server";
 import { useIsPending } from "~/lib/utils";
 import { PasswordAndConfirmPasswordSchema } from "~/lib/validations/user-validation";
 import { requireAnonymousMiddleware } from "~/middleware.server.js";
@@ -49,6 +51,7 @@ export async function action({ request }: Route.ActionArgs) {
   const resetPasswordUsername = await requireResetPasswordUsername(request);
   const formData = await request.formData();
   await validateCSRF(formData, request.headers);
+  checkHoneypot(formData);
   const submission = await parseWithZod(formData, {
     schema: ResetPasswordSchema.superRefine(async ({ password }, ctx) => {
       const isCommonPassword = await checkIsCommonPassword(password);
@@ -93,7 +96,7 @@ export default function ResetPasswordPage({
     id: "reset-password",
     constraint: getZodConstraint(ResetPasswordSchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: ResetPasswordSchema });
     },
     shouldRevalidate: "onBlur",
@@ -110,8 +113,8 @@ export default function ResetPasswordPage({
       </div>
       <div className="mx-auto mt-16 min-w-full max-w-sm sm:min-w-92">
         <Form method="POST" {...getFormProps(form)}>
-          {" "}
           <AuthenticityTokenInput />
+          <HoneypotInputs />
           <Field
             errors={fields.password.errors}
             inputProps={{

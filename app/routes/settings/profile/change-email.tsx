@@ -118,7 +118,7 @@ export default function ChangeEmailIndex({
     id: "change-email-form",
     constraint: getZodConstraint(ChangeEmailSchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: ChangeEmailSchema });
     },
   });

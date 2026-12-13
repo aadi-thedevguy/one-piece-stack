@@ -195,16 +195,24 @@ export async function signup({
     select: { id: true, expirationDate: true, userId: true },
   });
 
-  await ensureUserHasOrganisation({
+  const orgResult = await ensureUserHasOrganisation({
     id: session.userId,
     email: email.toLowerCase(),
     username: username.toLowerCase(),
     name,
   });
 
-  await trackEvent({ type: "user.signup", userId: session.userId });
+  await trackEvent({
+    type: "user.signup",
+    userId: session.userId,
+    organisationId: orgResult.organisationId,
+    userRole: orgResult.organisationId ? "owner" : "invited",
+  });
 
-  return session;
+  return {
+    ...session,
+    pendingInviteToken: orgResult.pendingInviteToken,
+  };
 }
 
 export async function signupWithConnection({
@@ -233,7 +241,7 @@ export async function signupWithConnection({
     select: { id: true },
   });
 
-  await ensureUserHasOrganisation({
+  const orgResult = await ensureUserHasOrganisation({
     id: user.id,
     email: email.toLowerCase(),
     username: username.toLowerCase(),
@@ -271,10 +279,15 @@ export async function signupWithConnection({
   await trackEvent({
     type: "user.signup",
     userId: user.id,
+    organisationId: orgResult.organisationId,
+    userRole: orgResult.organisationId ? "owner" : "invited",
     metadata: { provider: providerName },
   });
 
-  return session;
+  return {
+    ...session,
+    pendingInviteToken: orgResult.pendingInviteToken,
+  };
 }
 
 export async function logout(

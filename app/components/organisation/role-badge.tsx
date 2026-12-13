@@ -1,7 +1,6 @@
 import { Badge } from "~/components/ui/badge";
 import {
   formatOrgRoleLabel,
-  ORG_ROLE_ADMIN,
   ORG_ROLE_MEMBER,
   ORG_ROLE_OWNER,
 } from "~/lib/organisation";
@@ -18,9 +17,9 @@ export function OrganisationRoleBadge({
   const variant =
     roleName === ORG_ROLE_OWNER
       ? "default"
-      : roleName === ORG_ROLE_ADMIN
-        ? "secondary"
-        : "outline";
+      : roleName === ORG_ROLE_MEMBER
+        ? "outline"
+        : "secondary";
 
   return (
     <Badge

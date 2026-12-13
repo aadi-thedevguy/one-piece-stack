@@ -17,7 +17,7 @@ Production-ready SaaS Starter Kit with emphasis on Security and Scale so YOU can
 - Component Library - [ShadCN UI](https://ui.shadcn.com/)
 - Deploys anywhere with [Docker](https://docker.com)
 - Ultra Fast Code formatting and linting with [Biome](https://biomejs.dev/) and [Oxlint](https://oxc.rs)
-- Git hooks for code quality - [Husky](https://typicode.github.io/husky/)
+- Git hooks for code quality & secret scanning - [Husky](https://typicode.github.io/husky/), [lint-staged](https://github.com/lint-staged/lint-staged), and [Gitleaks](https://github.com/gitleaks/gitleaks)
 - Payment and Subscriptions with [Dodo Payments](https://dodopayments.com/)
 - Error Tracking with [Sentry](https://sentry.io)
 - Analytics - [Plausible](https://plausible.io)
@@ -26,15 +26,15 @@ Production-ready SaaS Starter Kit with emphasis on Security and Scale so YOU can
 
 ## Features
 
-- Email/Password Auth with Email OTP, Google/Twitter Providers and Admin Dashboard with User Management.
-- Organizations with Owner / Admin / Member RBAC, invites, and an optional seat model (after enabling org onboarding).
-- Superadmin analytics shell for platform-wide insights (after enabling superadmin).
-- Internationalisation with a navbar language switcher (en / de / es / fr).
-- Markdown / MDX content pages under `content/articles` with Copy as Markdown and `llms.txt`.
-- Offline-friendly local services via Docker Compose (Postgres, Redis, Garage, Mailtrap).
-- React Email preview (`pnpm email:dev`) and Playwright e2e smoke tests.
-- Customizable Copy Writing Components and Pages like Privacy Policy, Terms of Service, Cookie Policy, Testimonials, Product Demo, Pricing, FAQ etc.
-- Health check route
+- Email/Password Auth with Email OTP, Google OAuth, 2FA (TOTP), Passkeys (WebAuthn), and Admin Dashboard with User Management.
+- Organizations with tenant-scoped Owner / Admin / Member RBAC, invites, and an optional seat model.
+- Superadmin analytics shell for platform-wide insights (`/superadmin/dashboard`).
+- Internationalisation with a footer language switcher (`en` / `hi` / `fr` / `es`).
+- Markdown / MDX content pages under `content/articles` with Copy as Markdown and `llms.txt` / `llms-full.txt`.
+- Offline-friendly local services via Docker Compose (Postgres, Redis, Garage S3, Mailtrap Local).
+- React Email templates with preview server (`pnpm email:dev`) and Inngest background delivery.
+- Customizable Copywriting Components and Pages like Privacy Policy, Terms of Service, Cookie Policy, Contact, Testimonials, Product Demo, Pricing, FAQ, etc.
+- Health check route (`/resources/healthcheck`)
 - Dark Mode Support
 - CSRF Protection and Honeypot
 - Caching and Rate-Limiting
@@ -58,11 +58,14 @@ Create an R2 bucket and generate API credentials:
 
 Because the storage implementation uses the S3 API, Cloudflare R2 can be replaced with AWS S3 or another S3-compatible storage provider with minimal changes.
 
-### Email — Resend
+### Email — Resend, AWS SES, & Local Mailtrap
 
-We use Resend to send all kinds of emails by default. You can choose your email provider using the `EMAIL_PROVIDER` environment variable:
+All transactional emails are rendered with [React Email](https://react.email/) and queued asynchronously via Inngest (`email/send` in `app/lib/email.server.ts`). Select the delivery provider using `EMAIL_PROVIDER` in `.env`:
 
-Before sending emails with resend, you'll need to add and verify your sending domain with Resend by configuring the required DNS records.
+- **Local development (`EMAIL_PROVIDER=mailtrap`):** Default in `.env.example`. Sends via SMTP to the `mailtrap-local` Docker service (`SMTP_HOST=127.0.0.1`, `SMTP_PORT=3535`) with a local inbox UI at `http://127.0.0.1:3550`.
+- **Production (`EMAIL_PROVIDER=resend` or `ses`):** Sends through Resend or AWS SES.
+
+Before sending emails with Resend, add and verify your sending domain by configuring the required DNS records:
 
 Official setup guides:
 
@@ -105,15 +108,47 @@ Once your SES account and sending identity are configured, no application code n
 
 ### Payments — Dodo Payments
 
-[Dodo Payments](https://dodopayments.com/) is used for payments and subscription management.
+[Dodo Payments](https://dodopayments.com/) is used for checkout sessions, subscriptions, and payment webhooks.
 
-Create your account, configure your products, and add your API and webhook credentials to `.env`:
+> **Important:** Dodo Payments is **not mocked locally**—checkout, product seeding, and webhook verification talk directly to Dodo Payments (`test_mode` in `app/lib/payment.server.ts`). You must provide valid test-mode credentials in `.env` to run payment flows or seed payment plans.
+
+Required `.env` variables:
+
+```sh
+DODO_PAYMENTS_API_KEY=your_dodo_test_api_key
+DODO_PAYMENTS_WEBHOOK_SECRET=your_dodo_webhook_signing_secret
+```
+
+- `DODO_PAYMENTS_API_KEY`: Required for `/plans` checkout, subscription cancellation, and `pnpm db:seed` (seeding creates/syncs products and the demo customer in Dodo Payments; an invalid or expired key will cause a `401` error during seeding).
+- `DODO_PAYMENTS_WEBHOOK_SECRET`: Used by `POST /resources/webhook/payment` (`app/routes/resources/webhook.payment.tsx`) to verify incoming webhook signatures via `standardwebhooks`.
+
+#### Testing Dodo Webhooks Locally (ngrok)
+
+Because Dodo Payments needs a public HTTPS URL to deliver webhook events to your machine, expose your local server with a tunnel such as [ngrok](https://ngrok.com/docs/getting-started/) (see [ngrok Quickstart](https://ngrok.com/docs/getting-started/)):
+
+1. Start your local app (with Inngest) on port `3000`:
+   ```sh
+   # or run `pnpm dev` and `pnpm dev:inngest` in separate terminals
+   ```
+2. In another terminal, start an ngrok tunnel to port `3000`:
+   ```sh
+   ngrok http 3000
+   ```
+3. Copy the HTTPS forwarding URL printed by ngrok (for example, `https://abc123.ngrok-free.app`).
+4. In the **Dodo Payments Dashboard (Test Mode) → Developer → Webhooks**, create a webhook endpoint pointing to:
+   ```text
+   https://<your-ngrok-domain>/resources/webhook/payment
+   ```
+   Subscribe to: `subscription.created`, `subscription.updated`, `subscription.plan_changed`, and `subscription.cancelled`.
+5. Copy the webhook signing secret into `DODO_PAYMENTS_WEBHOOK_SECRET` in `.env` and restart the dev server.
+6. Trigger a test checkout from `/plans` — Dodo will send signed events through ngrok to `/resources/webhook/payment`, updating the `Subscription` table and queuing confirmation emails via Inngest.
 
 Setup and integration guides:
 
 * [Dodo Payments — Documentation](https://docs.dodopayments.com/)
 * [Dodo Payments — API Reference](https://docs.dodopayments.com/api-reference/introduction)
 * [Dodo Payments — Webhooks](https://docs.dodopayments.com/developer-resources/webhooks/introduction)
+* [ngrok — Getting Started](https://ngrok.com/docs/getting-started/)
 
 Make sure your webhook endpoint and webhook secret are correctly configured before accepting production payments.
 
@@ -203,67 +238,100 @@ Setup guides:
 
 ## Development
 
-Create a new project
+### 1. Clone the Project Repository
 
 ```sh
-npx one-piece-app
+git clone https://github.com/aadi-thedevguy/one-piece-stack.git
 ```
 
-or
+Install dependencies:
 
 ```sh
-pnpm dlx one-piece-app
+pnpm install
 ```
 
-Replace .env.example with .env and fill in the values.
+### 2. Configure Environment Variables
 
-Start local Stack:
+Copy `.env.example` to `.env` and fill in required secrets (`SESSION_SECRET`, `HONEYPOT_SECRET`, `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_SECRET`, etc.):
 
 ```sh
-# Baseline (Postgres + Redis from docker-compose.yaml)
-docker compose up -d
-
-# After enabling offline local services:
-# pnpm dev:offline
-# → starts postgres, redis, garage, and mailtrap
+cp .env.example .env
 ```
 
-Generate Prisma Client Types and Seed the Database:
+### 3. Run Setup & Start Services in Order
 
-```sh
-pnpm run db:generate
+Follow this order on your first run (or whenever you reset your environment):
 
-pnpm run db:seed
-```
+1. **Start local Docker backing services** (Postgres, Redis, Garage S3, Mailtrap Local):
+   ```sh
+   pnpm dev:offline
+   ```
+   > Note: `server` is commented out in `docker-compose.yaml` so port `3000` stays free for running the app locally without Docker. Uncomment it only if you want to run the app container inside Docker.
 
-Start dev server:
+2. **Generate Prisma client, push schema, and seed the database:**
+   ```sh
+   pnpm db:generate
+   pnpm db:push
+   pnpm db:seed
+   ```
+   > Note: `pnpm db:seed` requires Postgres (`pnpm dev:offline`) to be running, plus a valid test-mode `DODO_PAYMENTS_API_KEY` for plan/customer creation.
 
-```sh
-pnpm dev
-```
+3. **Start the dev environment:**
+
+   If you prefer running only the essential runtime processes manually in separate terminals:
+   
+   ```sh
+   # Terminal 1: Offline Services (Postgres, Redis, S3, Mailtrap)
+   pnpm dev:offline
+
+   # Terminal 2: Inngest Dev Server (required for email sending & background jobs)
+   pnpm dev:inngest
+
+   # Terminal 3: React Router app server
+   pnpm dev
+   ```
+
+4. **(Optional) Start ngrok for Dodo Payments webhooks:**
+   ```sh
+   ngrok http 3000
+   ```
+   See [Payments — Dodo Payments](#payments--dodo-payments) for webhook URL setup.
+
+### Scripts Reference
+
+#### Essential Scripts (Setup & Runtime)
+
+| Script | Purpose | When to run |
+| --- | --- | --- |
+| `pnpm dev:offline` | Starts Postgres, Redis, Garage, and Mailtrap Local containers | Before `db:push`/`db:seed` or running the app locally |
+| `pnpm db:generate` | Generates the Prisma v7 client into `prisma/generated` | After cloning or changing `prisma/schema.prisma` |
+| `pnpm db:push` | Pushes `prisma/schema.prisma` to PostgreSQL | After `dev:offline` and on schema changes |
+| `pnpm db:seed` | Seeds roles, permissions, users, demo org, and plans | After `db:push` (requires valid `DODO_PAYMENTS_API_KEY` for plans) |
+| `pnpm dev` | Starts the React Router + Hono dev server (`http://localhost:3000`) | During local development |
+| `pnpm dev:inngest` | Starts the Inngest Dev Server (`http://localhost:3000/api/inngest`) | Alongside `pnpm dev` so queued emails & jobs execute |
+| `pnpm build` | Builds the production React Router + server bundle | Before production start / deploy |
+| `pnpm start` | Starts the built production server with Sentry instrumentation | Production runtime |
+
+#### Optional / Developer Tooling Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `pnpm email:dev` | Opens the React Email visual template preview server on port `5000` (optional; Mailtrap Local handles actual SMTP capture) |
+| `pnpm db:studio` | Opens Prisma Studio UI to browse/edit database records |
+| `pnpm db:migrate` | Resets migrations (`prisma migrate reset`) |
+| `pnpm check` | Runs Ultracite / Biome lint & format checks |
+| `pnpm fix` | Auto-fixes formatting and lint issues via Ultracite |
+| `pnpm typecheck` | Runs `react-router typegen && tsc` |
 
 To build and run using Docker:
 
 ```bash
-# For npm
-docker build -t my-app .
-
-# For pnpm
+# Build production image
 docker build -f Dockerfile -t my-app .
 
 # Run the container
 docker run -p 3000:3000 my-app
 ```
-
-#### Other Available Scripts
-
-- `pnpm check`: Run Oxlint / Ultracite checks
-- `pnpm db:push`: Push schema changes to database
-- `pnpm db:studio`: Open database studio UI
-- `pnpm db:seed`: Seeding the Database
-- `pnpm email:dev`: React Email preview on port 5000
-- `pnpm dev:inngest`: Inngest Dev Server CLI
-- `pnpm dev:offline`: Local Docker infra (after enabling offline services)
 
 ### Offline / local services
 
@@ -272,8 +340,8 @@ Checkout our [Local Services Guide](docs/local-services.md) for details.
 ### Internationalisation
 
 - Dictionaries live under `app/locales/` in scopes `shared`, `marketing`, and `saas`.
-- Supported locales: `en`, `de`, `es`, `fr` (`SUPPORTED_LOCALES` in `app/locales/index.ts`).
-- Navbar switcher: `app/components/layout/locale-switch.tsx` posts to `/resources/locale-switch` and persists via cookie (`app/lib/locale.server.ts`).
+- Supported locales: `en` (English), `hi` (हिन्दी), `fr` (Français), `es` (Español) (`SUPPORTED_LOCALES` in `app/locales/index.ts`).
+- Footer switcher: `app/components/layout/locale-switch.tsx` (rendered in `app/components/layout/footer.tsx` via `app/root.tsx`) posts to `/resources/locale-switch` and persists via cookie (`app/lib/locale.server.ts`).
 - In components, use `useTranslation(scope)` from `app/lib/i18n.ts`.
 
 **Adding a locale**
@@ -281,7 +349,7 @@ Checkout our [Local Services Guide](docs/local-services.md) for details.
 1. Add the code to `SUPPORTED_LOCALES` and `localeLabels`.
 2. Create `app/locales/{shared,marketing,saas}/<code>.ts` with the same keys as English.
 3. Register the catalogs in `app/locales/index.ts`.
-4. Confirm the navbar dropdown lists the new label.
+4. Confirm the footer language dropdown lists the new label.
 
 ### Markdown content pages
 
@@ -295,9 +363,9 @@ Replace hard-coded legal/marketing copy with articles when you want a single mar
 ### Agent skills / AGENTS.md
 
 - Root [AGENTS.md](AGENTS.md) holds Ultracite rules plus One Piece Stack agent guidance.
-- Project skills (after enabling skills docs): `docs/skills/` — start at [docs/skills/README.md](docs/skills/README.md).
+- Project skills: `docs/skills/` — start at [docs/skills/README.md](docs/skills/README.md).
 - Core mirrors of Epic Stack patterns: `ops-auth`, `ops-database`, `ops-routing`, `ops-testing`, `ops-product-ux`, etc.
-- Optional upstream installs via `npx skills add …` (Hono, Prisma, React Email, Dodo, Sentry, AWS SDK) — lockfile: `skills-lock.json`; curated copies may also live under `.agents/skills/`.
+- Optional upstream installs via `npx skills add …` (Hono, Prisma, React Email, Dodo, Sentry, AWS SDK) — lockfile: `skills-lock.json`; curated copies live under `.agents/skills/`.
 
 Prefer repo skills for day-to-day edits; install vendor skills when you need deeper upstream docs.
 
@@ -307,24 +375,26 @@ Transactional templates live in `app/components/mails/`. Preview them in the bro
 
 ```sh
 pnpm email:dev
-# → http://localhost:5000 (after email CLI wiring: --dir ./app/components/mails)
+# → http://localhost:5000 (--dir ./app/components/mails)
 ```
 
-Templates should export `PreviewProps` for sample data in the CLI. Mailtrap catches SMTP in offline mode; React Email preview is for layout/content review and does not replace Mailtrap.
+Templates export `PreviewProps` for sample data in the CLI. Mailtrap Local catches SMTP in offline mode (`http://127.0.0.1:3550`); React Email preview is optional for layout/content review and does not replace Mailtrap or Inngest.
 
 ### Organizations (RBAC) & Superadmin
 
-**Organizations** (after enabling org onboarding):
+**Organizations & Roles:**
 
-- System roles: **Owner > Admin > Member** (`app/lib/organisation.ts`).
-- Routes under `app/routes/organisation/$slug/` (dashboard, layout) and onboarding at `app/routes/onboarding/organisation.tsx`.
-- Invites, role badges, and optional seat limits for future billing gates — UI shows capacity; payment enforcement is separate.
+- Every user belongs to at most **one** organisation (`OrganisationMember.userId` is unique). Users who sign up with a pending email invite skip personal workspace creation and join the invited organisation directly.
+- Each organisation has **one Owner** (`owner`) who manages org users on `/admin/dashboard` (strictly scoped to their own organisation) and manages team invites, custom roles, and permissions on `/organisation/$slug/dashboard`.
+- Custom roles can be created inside `/organisation/$slug/dashboard` and assigned any combination of organisation (`organisation`, `member`, `role`, `invite`) and `note` permissions (`own` / `any`).
+- **Adding permissions for a new DB entity:** Check existing `Permission` rows (`@@unique([action, entity, access])`) in `prisma/seed.ts` first. If the entity already exists (such as `note` or `user`), reuse it via `upsert` instead of creating duplicate entities. For a brand-new model/entity, add its name to `entities` in `prisma/seed.ts` and (if editable in org RBAC) `ensureOrganisationPermissions()` in `app/lib/organisation.server.ts`.
+- **Plans, Seats & 15-Day Trial:** New organisations start on the **Free** plan (**3 seats**, **15-day** trial). Paid tiers unlock **Starter (10 seats)** and **Premium (20 seats)**. After day 13 without an active paid subscription, the Inngest cron (`sendTrialExpiryReminders`) emails the owner daily; once expired, middleware (`requireActivePlanMiddleware`) redirects the owner and all members to `/plans`.
 
-**Superadmin** (after enabling superadmin analytics):
+**Superadmin:**
 
-- Distinct shell under `app/routes/superadmin/` (not mixed into normal settings).
-- Platform insights (users, orgs, activity) via `app/lib/analytics.server.ts` and `app/components/superadmin/`.
-- Gate with a superadmin check (e.g. `userIsSuperadmin`) — keep consumer admin (`/admin`) and platform superadmin separate.
+- The sole platform-wide role (`scope = "platform"`, `name = "superadmin"` — for the app owner/developer), distinct from tenant organisation owners.
+- Accesses `/superadmin/dashboard` (product analytics grouped by organisation, user journey `Event` feed with `userRole` + `organisationId`, and the global event tracking toggle) and `/superadmin/organizations` (with full cross-organisation access to any `/organisation/$slug/*`).
+- Gate platform analytics with `userIsSuperadmin` (`superadmin` role or email listed in `SUPERADMIN_EMAILS`).
 
 ## Deployment
 

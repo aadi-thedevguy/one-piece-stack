@@ -10,7 +10,7 @@ class SentryExampleBackendError extends Error {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  await requireUserWithRole(request, "admin");
+  await requireUserWithRole(request, "superadmin");
 
   await Sentry.startSpan(
     {

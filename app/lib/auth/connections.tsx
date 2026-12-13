@@ -1,4 +1,6 @@
 import { Form } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
+import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { StatusButton } from "~/components/layout/status-button";
 import { GoogleIcon } from "~/constants/icons";
 import { useIsPending } from "../utils";
@@ -33,6 +35,8 @@ export function ProviderConnectionForm({
       className="flex items-center justify-center gap-2"
       method="POST"
     >
+      <AuthenticityTokenInput />
+      <HoneypotInputs />
       {redirectTo ? (
         <input name="redirectTo" type="hidden" value={redirectTo} />
       ) : null}

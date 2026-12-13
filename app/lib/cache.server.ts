@@ -22,7 +22,7 @@ const lru = remember(
 
 export const lruCache = {
   name: "app-memory-cache",
-  set: (key, value) => {
+  set: (key: string, value: CacheEntry<unknown>) => {
     const ttl = totalTtl(value?.metadata);
     lru.set(key, value, {
       ttl: ttl === Number.POSITIVE_INFINITY ? undefined : ttl,
@@ -30,8 +30,8 @@ export const lruCache = {
     });
     return value;
   },
-  get: (key) => lru.get(key),
-  delete: (key) => lru.delete(key),
+  get: (key: string) => lru.get(key),
+  delete: (key: string) => lru.delete(key),
 } satisfies Cache;
 
 export const redis = remember<Redis | null>("redis", () => {
@@ -73,7 +73,7 @@ function bufferReviver(_key: string, value: unknown) {
 export const cache: CachifiedCache = redis
   ? {
       name: "Redis cache",
-      async get(key) {
+      async get(key: string) {
         const result = await redis.get(key);
         if (!result) return null;
         try {
@@ -85,7 +85,7 @@ export const cache: CachifiedCache = redis
           return null;
         }
       },
-      async set(key, entry) {
+      async set(key: string, entry: CacheEntry<unknown>) {
         const ttl = totalTtl(entry?.metadata);
         const value = JSON.stringify(entry, bufferReplacer);
         if (ttl > 0 && ttl < Number.POSITIVE_INFINITY) {
@@ -94,7 +94,7 @@ export const cache: CachifiedCache = redis
           await redis.set(key, value);
         }
       },
-      async delete(key) {
+      async delete(key: string) {
         await redis.del(key);
       },
     }

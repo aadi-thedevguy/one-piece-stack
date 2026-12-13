@@ -1,14 +1,21 @@
-import { getFormProps, getInputProps, useForm } from "@conform-to/react";
+import {
+  getFormProps,
+  getInputProps,
+  type SubmissionResult,
+  useForm,
+  useInputControl,
+} from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import { invariantResponse } from "@epic-web/invariant";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
-import { ChevronDown, UserPlus } from "lucide-react";
+import { ChevronDown, Plus, Trash2, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { data, Form, useFetcher } from "react-router";
 import {
   AuthenticityTokenInput,
   useAuthenticityToken,
 } from "remix-utils/csrf/react";
-import { ErrorList, Field } from "~/components/layout/forms";
+import { ErrorList } from "~/components/layout/forms";
 import { StatusButton } from "~/components/layout/status-button";
 import { OrganisationRoleBadge } from "~/components/organisation/role-badge";
 import { Badge } from "~/components/ui/badge";
@@ -19,6 +26,16 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import {
   Table,
   TableBody,
@@ -29,6 +46,7 @@ import {
 } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { requireOrgMember } from "~/lib/auth/organisation.server";
+import { getOrganisationBillingStateByOrgId } from "~/lib/billing.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import {
@@ -37,110 +55,130 @@ import {
   isOrgSystemRole,
   ORG_ROLE_MEMBER,
   ORG_ROLE_OWNER,
-  ORG_SYSTEM_ROLES,
 } from "~/lib/organisation";
 import {
   activePendingInviteWhere,
+  ensureOrganisationPermissions,
   expireStaleOrganisationInvites,
+  ORG_PERMISSION_ENTITIES,
 } from "~/lib/organisation.server";
 import { useDoubleCheck, useIsPending } from "~/lib/utils";
-import { requireUserMiddleware } from "~/middleware.server";
+import {
+  CreateOrganisationRoleSchema,
+  InviteMemberSchema,
+  UpdateOrganisationSchema,
+} from "~/lib/validations/organisation-validation";
+import {
+  requireActivePlanMiddleware,
+  requireUserMiddleware,
+} from "~/middleware.server";
 import type { Route } from "./+types/dashboard";
 import {
   changeMemberRoleAction,
+  createRoleAction,
+  deleteRoleAction,
   getOrganisationCapabilityFlags,
-  InviteMemberSchema,
   inviteMemberAction,
   revokeInviteAction,
-  toggleRolePermissionAction,
+  updateOrganisationAction,
+  updateRolePermissionsAction,
 } from "./dashboard.server";
 
 export const handle: SEOHandle = {
   getSitemapEntries: () => null,
 };
 
-export const middleware = [requireUserMiddleware];
+export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const slug = params.slug;
   invariantResponse(slug, "Organisation slug required", { status: 400 });
   const context = await requireOrgMember(request, slug);
-  const capabilities = getOrganisationCapabilityFlags(context.membership);
+  const capabilities = getOrganisationCapabilityFlags(context);
   await expireStaleOrganisationInvites(context.organisation.id);
 
-  const [members, roles, permissions, invites] = await Promise.all([
-    capabilities.canReadMembers
-      ? prisma.organisationMember.findMany({
-          where: { organisationId: context.organisation.id },
-          select: {
-            id: true,
-            createdAt: true,
-            role: { select: { id: true, name: true } },
-            user: {
-              select: {
-                id: true,
-                name: true,
-                username: true,
-                email: true,
+  if (capabilities.canReadRoles) {
+    await ensureOrganisationPermissions();
+  }
+
+  const [members, roles, permissions, invites, billingState] =
+    await Promise.all([
+      capabilities.canReadMembers
+        ? prisma.organisationMember.findMany({
+            where: { organisationId: context.organisation.id },
+            select: {
+              id: true,
+              createdAt: true,
+              role: { select: { id: true, name: true } },
+              user: {
+                select: {
+                  id: true,
+                  name: true,
+                  username: true,
+                  email: true,
+                },
               },
             },
-          },
-          orderBy: [{ role: { name: "asc" } }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
-    capabilities.canReadRoles ||
-    capabilities.canInvite ||
-    capabilities.canUpdateMember
-      ? prisma.role.findMany({
-          where: {
-            organisationId: context.organisation.id,
-            scope: context.organisation.id,
-            name: { in: [...ORG_SYSTEM_ROLES] },
-          },
-          select: {
-            id: true,
-            name: true,
-            description: true,
-            permissions: {
-              where: {
-                entity: { in: ["organisation", "member", "role", "invite"] },
-                access: "any",
-              },
-              select: { id: true },
+            orderBy: [{ role: { name: "asc" } }, { createdAt: "asc" }],
+          })
+        : Promise.resolve([]),
+      capabilities.canReadRoles ||
+      capabilities.canInvite ||
+      capabilities.canUpdateMember
+        ? prisma.role.findMany({
+            where: {
+              organisationId: context.organisation.id,
+              scope: context.organisation.id,
             },
-          },
-          orderBy: { name: "asc" },
-        })
-      : Promise.resolve([]),
-    capabilities.canReadRoles
-      ? prisma.permission.findMany({
-          where: {
-            entity: { in: ["organisation", "member", "role", "invite"] },
-            access: "any",
-          },
-          select: {
-            id: true,
-            action: true,
-            entity: true,
-            access: true,
-          },
-          orderBy: [{ entity: "asc" }, { action: "asc" }],
-        })
-      : Promise.resolve([]),
-    capabilities.canReadInvites
-      ? prisma.organisationInvite.findMany({
-          where: activePendingInviteWhere(context.organisation.id),
-          select: {
-            id: true,
-            email: true,
-            expiresAt: true,
-            createdAt: true,
-            role: { select: { id: true, name: true } },
-          },
-          orderBy: { createdAt: "desc" },
-        })
-      : Promise.resolve([]),
-  ]);
+            select: {
+              id: true,
+              name: true,
+              description: true,
+              permissions: {
+                where: {
+                  entity: { in: [...ORG_PERMISSION_ENTITIES] },
+                },
+                select: { id: true },
+              },
+              _count: {
+                select: {
+                  organisationMembers: true,
+                  organisationInvites: { where: { status: "pending" } },
+                },
+              },
+            },
+            orderBy: { createdAt: "asc" },
+          })
+        : Promise.resolve([]),
+      capabilities.canReadRoles
+        ? prisma.permission.findMany({
+            where: {
+              entity: { in: [...ORG_PERMISSION_ENTITIES] },
+            },
+            select: {
+              id: true,
+              action: true,
+              entity: true,
+              access: true,
+            },
+            orderBy: [{ entity: "asc" }, { access: "asc" }, { action: "asc" }],
+          })
+        : Promise.resolve([]),
+      capabilities.canReadInvites
+        ? prisma.organisationInvite.findMany({
+            where: activePendingInviteWhere(context.organisation.id),
+            select: {
+              id: true,
+              email: true,
+              expiresAt: true,
+              createdAt: true,
+              role: { select: { id: true, name: true } },
+            },
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
+      getOrganisationBillingStateByOrgId(context.organisation.id),
+    ]);
 
   const memberCount = capabilities.canReadMembers
     ? members.length
@@ -156,17 +194,20 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const seats = getOrganisationSeatSummary({
     memberCount,
     pendingInviteCount,
-    maxSeats: context.organisation.maxSeats,
+    maxSeats: billingState?.maxSeats ?? context.organisation.maxSeats,
   });
 
-  const inviteRoles = roles.filter((role) => role.name !== ORG_ROLE_OWNER);
+  const assignableRoles = roles.filter((role) => role.name !== ORG_ROLE_OWNER);
 
   return data({
     organisation: context.organisation,
-    membership: {
-      id: context.membership.id,
-      roleName: context.membership.role.name,
-    },
+    isSuperadmin: context.isSuperadmin,
+    membership: context.membership
+      ? {
+          id: context.membership.id,
+          roleName: context.membership.role.name,
+        }
+      : null,
     ...capabilities,
     seats,
     members,
@@ -174,7 +215,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ...role,
       isSystem: isOrgSystemRole(role.name),
     })),
-    inviteRoles,
+    assignableRoles,
     permissions,
     invites,
   });
@@ -194,8 +235,14 @@ export async function action({ request, params }: Route.ActionArgs) {
       return changeMemberRoleAction({ request, slug, formData });
     case "revoke-invite":
       return revokeInviteAction({ request, slug, formData });
-    case "toggle-role-permission":
-      return toggleRolePermissionAction({ request, slug, formData });
+    case "create-role":
+      return createRoleAction({ request, slug, formData });
+    case "delete-role":
+      return deleteRoleAction({ request, slug, formData });
+    case "update-role-permissions":
+      return updateRolePermissionsAction({ request, slug, formData });
+    case "update-organisation":
+      return updateOrganisationAction({ request, slug, formData });
     default:
       throw new Response(`Unknown intent: ${intent}`, { status: 400 });
   }
@@ -224,30 +271,19 @@ export default function OrganisationDashboardRoute({
   loaderData,
   actionData,
 }: Route.ComponentProps) {
-  const isPending = useIsPending();
   const defaultInviteRoleId =
-    loaderData.inviteRoles.find((role) => role.name === ORG_ROLE_MEMBER)?.id ??
-    loaderData.inviteRoles[0]?.id ??
+    loaderData.assignableRoles.find((role) => role.name === ORG_ROLE_MEMBER)
+      ?.id ??
+    loaderData.assignableRoles[0]?.id ??
     "";
-  const [inviteForm, inviteFields] = useForm({
-    id: "invite-member-form",
-    constraint: getZodConstraint(InviteMemberSchema),
-    lastResult: actionData?.result,
-    onValidate({ formData }) {
-      return parseWithZod(formData, { schema: InviteMemberSchema });
-    },
-    shouldRevalidate: "onBlur",
-    defaultValue: {
-      intent: "invite-member",
-      email: "",
-      roleId: defaultInviteRoleId,
-    },
-  });
+
+  const actionResult =
+    actionData && "result" in actionData ? actionData.result : undefined;
 
   return (
     <div className="space-y-6">
       <Tabs defaultValue="members">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <TabsList>
             <TabsTrigger value="members">
               Members ({loaderData.seats.memberCount})
@@ -256,15 +292,8 @@ export default function OrganisationDashboardRoute({
               Invites ({loaderData.seats.pendingInviteCount})
             </TabsTrigger>
             <TabsTrigger value="roles">Roles & permissions</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
-          {loaderData.canInvite ? (
-            <Button asChild>
-              <a href="#invite-member">
-                <UserPlus className="mr-2 h-4 w-4" />
-                Invite
-              </a>
-            </Button>
-          ) : null}
         </div>
 
         <TabsContent className="mt-6 space-y-8" value="members">
@@ -275,159 +304,20 @@ export default function OrganisationDashboardRoute({
             </p>
           )}
           {loaderData.canInvite ? (
-            <section
-              className="space-y-4 rounded-lg border bg-muted/20 p-6"
-              id="invite-member"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-semibold text-xl">Invite member</h2>
-                  <p className="text-muted-foreground text-sm">
-                    Send an email invite with Admin or Member access.
-                    {loaderData.seats.isLimited
-                      ? ` ${loaderData.seats.seatsUsed}/${loaderData.seats.maxSeats} seats used.`
-                      : " Seat limits are optional for future billing."}
-                    {loaderData.seats.isAtCapacity &&
-                    loaderData.seats.pendingInviteCount > 0
-                      ? " Re-inviting an address with a pending invite replaces it without using another seat."
-                      : ""}
-                  </p>
-                </div>
-                <Badge variant="outline">
-                  {loaderData.seats.isAtCapacity
-                    ? "At capacity"
-                    : "Ready to invite"}
-                </Badge>
-              </div>
-              <Form
-                className="grid gap-2 md:grid-cols-[1fr_200px_auto]"
-                method="POST"
-                {...getFormProps(inviteForm)}
-              >
-                <AuthenticityTokenInput />
-                <input name="intent" type="hidden" value="invite-member" />
-                <Field
-                  className="mb-0"
-                  errors={inviteFields.email.errors}
-                  inputProps={getInputProps(inviteFields.email, {
-                    type: "email",
-                  })}
-                  labelProps={{
-                    htmlFor: inviteFields.email.id,
-                    children: "Email",
-                  }}
-                />
-                <div>
-                  <label
-                    className="mb-2 block font-medium text-sm"
-                    htmlFor={inviteFields.roleId.id}
-                  >
-                    Role
-                  </label>
-                  <select
-                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
-                    defaultValue={inviteFields.roleId.initialValue}
-                    id={inviteFields.roleId.id}
-                    name={inviteFields.roleId.name}
-                  >
-                    {loaderData.inviteRoles.map((role) => (
-                      <option key={role.id} value={role.id}>
-                        {formatOrgRoleLabel(role.name)}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="min-h-8 px-4 pt-1 pb-3">
-                    <ErrorList errors={inviteFields.roleId.errors} />
-                  </div>
-                </div>
-                <div className="flex items-start pt-7">
-                  <StatusButton
-                    disabled={
-                      isPending ||
-                      (loaderData.seats.isAtCapacity &&
-                        loaderData.seats.pendingInviteCount === 0)
-                    }
-                    status={
-                      isPending ? "pending" : (inviteForm.status ?? "idle")
-                    }
-                    type="submit"
-                  >
-                    <UserPlus className="mr-2 h-4 w-4" />
-                    Invite
-                  </StatusButton>
-                </div>
-              </Form>
-              <ErrorList errors={inviteForm.errors} id={inviteForm.errorId} />
-            </section>
+            <InviteMemberSection
+              actionResult={actionResult}
+              assignableRoles={loaderData.assignableRoles}
+              defaultInviteRoleId={defaultInviteRoleId}
+              seats={loaderData.seats}
+            />
           ) : null}
 
           {loaderData.canReadMembers ? (
-            <section className="space-y-4">
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <h2 className="font-semibold text-xl">Team members</h2>
-                  <p className="text-muted-foreground text-sm">
-                    Owners, admins, and members with organisation-scoped access.
-                  </p>
-                </div>
-              </div>
-              <div className="rounded-lg border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Member</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Joined</TableHead>
-                      {loaderData.canUpdateMember ? (
-                        <TableHead className="text-right">Actions</TableHead>
-                      ) : null}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {loaderData.members.map((member) => (
-                      <TableRow key={member.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <div
-                              aria-hidden="true"
-                              className="flex h-9 w-9 items-center justify-center rounded-full bg-muted font-medium text-xs"
-                            >
-                              {memberInitials(
-                                member.user.name,
-                                member.user.username
-                              )}
-                            </div>
-                            <div className="flex flex-col">
-                              <span className="font-medium">
-                                {member.user.name || member.user.username}
-                              </span>
-                              <span className="text-muted-foreground text-xs">
-                                {member.user.email}
-                              </span>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <OrganisationRoleBadge roleName={member.role.name} />
-                        </TableCell>
-                        <TableCell>
-                          {new Date(member.createdAt).toLocaleDateString()}
-                        </TableCell>
-                        {loaderData.canUpdateMember ? (
-                          <TableCell className="text-right">
-                            <MemberRoleMenu
-                              memberId={member.id}
-                              roles={loaderData.roles}
-                              selectedRoleId={member.role.id}
-                            />
-                          </TableCell>
-                        ) : null}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </section>
+            <MembersTableSection
+              assignableRoles={loaderData.assignableRoles}
+              canUpdateMember={loaderData.canUpdateMember}
+              members={loaderData.members}
+            />
           ) : null}
         </TabsContent>
 
@@ -438,14 +328,224 @@ export default function OrganisationDashboardRoute({
         />
 
         <RolesTabContent
+          actionResult={actionResult}
+          canCreateRole={loaderData.canCreateRole}
+          canDeleteRole={loaderData.canDeleteRole}
           canManageRoles={loaderData.canManageRoles}
           canReadRoles={loaderData.canReadRoles}
-          membershipRoleName={loaderData.membership.roleName}
+          isSuperadmin={loaderData.isSuperadmin}
+          membershipRoleName={loaderData.membership?.roleName ?? null}
           permissions={loaderData.permissions}
           roles={loaderData.roles}
         />
+
+        <OrganisationSettingsTabContent
+          actionResult={actionResult}
+          canUpdateOrganisation={loaderData.canUpdateOrganisation}
+          organisationName={loaderData.organisation.name}
+        />
       </Tabs>
     </div>
+  );
+}
+
+function InviteMemberSection({
+  actionResult,
+  assignableRoles,
+  defaultInviteRoleId,
+  seats,
+}: {
+  actionResult: SubmissionResult<string[]> | null | undefined;
+  assignableRoles: Route.ComponentProps["loaderData"]["assignableRoles"];
+  defaultInviteRoleId: string;
+  seats: Route.ComponentProps["loaderData"]["seats"];
+}) {
+  const isPending = useIsPending();
+  const [inviteForm, inviteFields] = useForm({
+    id: "invite-member-form",
+    constraint: getZodConstraint(InviteMemberSchema),
+    lastResult: actionResult,
+    onValidate({ formData }) {
+      return parseWithZod(formData, { schema: InviteMemberSchema });
+    },
+    shouldRevalidate: "onBlur",
+    defaultValue: {
+      intent: "invite-member",
+      email: "",
+      roleId: defaultInviteRoleId,
+    },
+  });
+  const roleControl = useInputControl(inviteFields.roleId);
+
+  return (
+    <section
+      className="space-y-4 rounded-lg border bg-muted/20 p-6"
+      id="invite-member"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-semibold text-xl">Invite member</h2>
+          <p className="text-muted-foreground text-sm">
+            Send an email invite with Member or custom role access.
+            {seats.isLimited
+              ? ` ${seats.seatsUsed}/${seats.maxSeats} seats used.`
+              : ""}
+            {seats.isAtCapacity && seats.pendingInviteCount > 0
+              ? " Re-inviting an address with a pending invite replaces it without using another seat."
+              : ""}
+          </p>
+        </div>
+        <Badge variant="outline">
+          {seats.isAtCapacity ? "At capacity" : "Ready to invite"}
+        </Badge>
+      </div>
+      <Form className="space-y-2" method="POST" {...getFormProps(inviteForm)}>
+        <AuthenticityTokenInput />
+        <input name="intent" type="hidden" value="invite-member" />
+        <div className="flex w-full flex-wrap gap-3">
+          <div className="w-full space-y-1.5 md:w-1/2">
+            <Label htmlFor={inviteFields.email.id}>Email</Label>
+            <Input
+              {...getInputProps(inviteFields.email, { type: "email" })}
+              placeholder="teammate@company.com"
+            />
+          </div>
+          <div className="w-full space-y-1.5 md:w-1/3">
+            <Label htmlFor={inviteFields.roleId.id}>Role</Label>
+            <Select
+              name={inviteFields.roleId.name}
+              onOpenChange={(open) => {
+                if (!open) {
+                  roleControl.blur();
+                }
+              }}
+              onValueChange={(value) => roleControl.change(value)}
+              value={roleControl.value ?? defaultInviteRoleId}
+            >
+              <SelectTrigger
+                aria-invalid={
+                  Boolean(inviteFields.roleId.errors?.length) || undefined
+                }
+                className="w-full"
+                id={inviteFields.roleId.id}
+              >
+                <SelectValue placeholder="Select a role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {assignableRoles.map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      {formatOrgRoleLabel(role.name)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+          <StatusButton
+            className="md:mb-1 md:self-end"
+            disabled={
+              isPending ||
+              (seats.isAtCapacity && seats.pendingInviteCount === 0)
+            }
+            status={isPending ? "pending" : (inviteForm.status ?? "idle")}
+            type="submit"
+          >
+            <div className="flex items-center gap-1">
+              <UserPlus aria-hidden className="mr-2 h-4 w-4" />
+              <span className="text-sm">Invite</span>
+            </div>
+          </StatusButton>
+        </div>
+        <div className="space-y-1">
+          <ErrorList errors={inviteFields.email.errors} />
+          <ErrorList errors={inviteFields.roleId.errors} />
+          <ErrorList errors={inviteForm.errors} id={inviteForm.errorId} />
+        </div>
+      </Form>
+    </section>
+  );
+}
+
+function MembersTableSection({
+  assignableRoles,
+  canUpdateMember,
+  members,
+}: {
+  assignableRoles: Route.ComponentProps["loaderData"]["assignableRoles"];
+  canUpdateMember: boolean;
+  members: Route.ComponentProps["loaderData"]["members"];
+}) {
+  return (
+    <section className="space-y-4">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h2 className="font-semibold text-xl">Team members</h2>
+          <p className="text-muted-foreground text-sm">
+            One Owner plus members and custom roles scoped to this organisation.
+          </p>
+        </div>
+      </div>
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Member</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead>Joined</TableHead>
+              {canUpdateMember ? (
+                <TableHead className="text-right">Actions</TableHead>
+              ) : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {members.map((member) => (
+              <TableRow key={member.id}>
+                <TableCell>
+                  <div className="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-muted font-medium text-xs"
+                    >
+                      {memberInitials(member.user.name, member.user.username)}
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="font-medium">
+                        {member.user.name || member.user.username}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {member.user.email}
+                      </span>
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <OrganisationRoleBadge roleName={member.role.name} />
+                </TableCell>
+                <TableCell>
+                  {new Date(member.createdAt).toLocaleDateString()}
+                </TableCell>
+                {canUpdateMember ? (
+                  <TableCell className="text-right">
+                    {member.role.name === ORG_ROLE_OWNER ? (
+                      <span className="text-muted-foreground text-xs">
+                        Primary Owner
+                      </span>
+                    ) : (
+                      <MemberRoleMenu
+                        memberId={member.id}
+                        roles={assignableRoles}
+                        selectedRoleId={member.role.id}
+                      />
+                    )}
+                  </TableCell>
+                ) : null}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
   );
 }
 
@@ -515,27 +615,113 @@ function InvitesTabContent({
 }
 
 function RolesTabContent({
+  actionResult,
+  canCreateRole,
+  canDeleteRole,
   canReadRoles,
   canManageRoles,
+  isSuperadmin,
   membershipRoleName,
   roles,
   permissions,
 }: {
+  actionResult: SubmissionResult<string[]> | null | undefined;
+  canCreateRole: boolean;
+  canDeleteRole: boolean;
   canReadRoles: boolean;
   canManageRoles: boolean;
-  membershipRoleName: string;
+  isSuperadmin: boolean;
+  membershipRoleName: string | null;
   roles: Route.ComponentProps["loaderData"]["roles"];
   permissions: Route.ComponentProps["loaderData"]["permissions"];
 }) {
+  const isPending = useIsPending();
+  const [createRoleForm, createRoleFields] = useForm({
+    id: "create-role-form",
+    constraint: getZodConstraint(CreateOrganisationRoleSchema),
+    lastResult: actionResult,
+    onValidate({ formData }) {
+      return parseWithZod(formData, { schema: CreateOrganisationRoleSchema });
+    },
+    shouldRevalidate: "onBlur",
+    defaultValue: {
+      intent: "create-role",
+      name: "",
+      description: "",
+    },
+  });
+
   return (
     <TabsContent className="mt-6 space-y-6" value="roles">
       <div>
         <h2 className="font-semibold text-xl">Roles & permissions</h2>
         <p className="text-muted-foreground text-sm">
-          Role permissions are scoped to this organisation for Owner, Admin, and
-          Member. Platform admin stays a separate role.
+          Manage permissions across organisation resources and notes, or create
+          custom tenant-scoped roles.
         </p>
       </div>
+
+      {canCreateRole ? (
+        <section className="space-y-4 rounded-lg border bg-muted/20 p-5">
+          <div>
+            <h3 className="font-medium text-base">Create custom role</h3>
+            <p className="text-muted-foreground text-xs">
+              Custom roles can be assigned when inviting or editing members,
+              with permissions toggled below.
+            </p>
+          </div>
+          <Form
+            className="space-y-3"
+            method="POST"
+            {...getFormProps(createRoleForm)}
+          >
+            <AuthenticityTokenInput />
+            <input name="intent" type="hidden" value="create-role" />
+            <div className="flex flex-col gap-3 md:flex-row md:items-end">
+              <div className="w-full space-y-1.5 md:w-56">
+                <Label htmlFor={createRoleFields.name.id}>Role name</Label>
+                <Input
+                  {...getInputProps(createRoleFields.name, { type: "text" })}
+                  placeholder="e.g. editor"
+                />
+              </div>
+              <div className="w-full flex-1 space-y-1.5">
+                <Label htmlFor={createRoleFields.description.id}>
+                  Description (optional)
+                </Label>
+                <Input
+                  {...getInputProps(createRoleFields.description, {
+                    type: "text",
+                  })}
+                  placeholder="Can read members and manage team notes"
+                />
+              </div>
+              <StatusButton
+                className="w-full shrink-0 whitespace-nowrap md:w-auto"
+                disabled={isPending}
+                status={
+                  isPending ? "pending" : (createRoleForm.status ?? "idle")
+                }
+                type="submit"
+              >
+                <div className="flex items-center gap-1">
+                  <Plus aria-hidden className="mr-2 h-4 w-4" />
+                  <span>Create role</span>
+                </div>
+              </StatusButton>
+            </div>
+            <div className="space-y-1">
+              <ErrorList errors={createRoleFields.name.errors} />
+              <ErrorList errors={createRoleFields.description.errors} />
+              <ErrorList
+                errors={createRoleForm.errors}
+                id={createRoleForm.errorId}
+              />
+            </div>
+          </Form>
+        </section>
+      ) : null}
+
       {canReadRoles ? null : (
         <p className="text-muted-foreground text-sm">
           You need the <code>read:role</code> permission to view role accesses.
@@ -549,75 +735,202 @@ function RolesTabContent({
       ) : null}
       <div className="space-y-6">
         {canReadRoles
-          ? roles.map((role) => {
-              const enabledIds = new Set(
-                role.permissions.map((permission) => permission.id)
-              );
-              const isOwnerRestricted =
-                role.name === ORG_ROLE_OWNER &&
-                membershipRoleName !== ORG_ROLE_OWNER;
-              return (
-                <section
-                  className="space-y-3 rounded-lg border p-5"
-                  key={role.id}
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-medium text-lg">
-                          {formatOrgRoleLabel(role.name)}
-                        </h3>
-                        <OrganisationRoleBadge roleName={role.name} />
-                      </div>
-                      <p className="text-muted-foreground text-sm">
-                        {role.description || "No description"}
-                      </p>
-                    </div>
-                    {role.isSystem ? (
-                      <Badge variant="outline">System</Badge>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-2 md:grid-cols-2">
-                    {permissions.map((permission) => {
-                      const label = `${permission.action}:${permission.entity}`;
-                      const enabled = enabledIds.has(permission.id);
-                      const isLockedOwnerCorePermission =
-                        role.name === ORG_ROLE_OWNER &&
-                        permission.entity === "role" &&
-                        (permission.action === "read" ||
-                          permission.action === "update");
-                      return (
-                        <label
-                          className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
-                          htmlFor={`${role.id}-${permission.id}`}
-                          key={permission.id}
-                        >
-                          <span>
-                            <span className="font-medium">{label}</span>
-                            <span className="ml-2 text-muted-foreground">
-                              ({permission.access})
-                            </span>
-                          </span>
-                          <PermissionToggle
-                            disabled={
-                              !canManageRoles ||
-                              isOwnerRestricted ||
-                              isLockedOwnerCorePermission
-                            }
-                            enabled={enabled}
-                            permissionId={permission.id}
-                            roleId={role.id}
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })
+          ? roles.map((role) => (
+              <RolePermissionsCard
+                canDeleteRole={canDeleteRole}
+                canManageRoles={canManageRoles}
+                isSuperadmin={isSuperadmin}
+                key={role.id}
+                membershipRoleName={membershipRoleName}
+                permissions={permissions}
+                role={role}
+              />
+            ))
           : null}
       </div>
     </TabsContent>
+  );
+}
+
+function RolePermissionsCard({
+  role,
+  permissions,
+  canManageRoles,
+  canDeleteRole,
+  isSuperadmin,
+  membershipRoleName,
+}: {
+  role: Route.ComponentProps["loaderData"]["roles"][number];
+  permissions: Route.ComponentProps["loaderData"]["permissions"];
+  canManageRoles: boolean;
+  canDeleteRole: boolean;
+  isSuperadmin: boolean;
+  membershipRoleName: string | null;
+}) {
+  const fetcher = useFetcher();
+  const isSaving = fetcher.state !== "idle";
+  const savedIds = useMemo(
+    () => new Set(role.permissions.map((permission) => permission.id)),
+    [role.permissions]
+  );
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(savedIds)
+  );
+
+  useEffect(() => {
+    setSelectedIds(new Set(savedIds));
+  }, [savedIds]);
+
+  const isOwnerRestricted =
+    role.name === ORG_ROLE_OWNER &&
+    !isSuperadmin &&
+    membershipRoleName !== ORG_ROLE_OWNER;
+  const inUse =
+    role._count.organisationMembers > 0 || role._count.organisationInvites > 0;
+  const canEditRole = canManageRoles && !isOwnerRestricted;
+  const hasChanges =
+    selectedIds.size !== savedIds.size ||
+    [...selectedIds].some((id) => !savedIds.has(id));
+
+  const togglePermission = (permissionId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(permissionId)) {
+        next.delete(permissionId);
+      } else {
+        next.add(permissionId);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <section className="space-y-3 rounded-lg border p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h3 className="font-medium text-lg">
+              {formatOrgRoleLabel(role.name)}
+            </h3>
+            <OrganisationRoleBadge roleName={role.name} />
+          </div>
+          <p className="text-muted-foreground text-sm">
+            {role.description || "No description"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {role.isSystem ? (
+            <Badge variant="outline">System</Badge>
+          ) : (
+            <>
+              <Badge variant="secondary">Custom</Badge>
+              {canDeleteRole ? (
+                <DeleteRoleButton disabled={inUse} roleId={role.id} />
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+
+      <fetcher.Form className="space-y-4" method="POST">
+        <AuthenticityTokenInput />
+        <input name="intent" type="hidden" value="update-role-permissions" />
+        <input name="roleId" type="hidden" value={role.id} />
+        {[...selectedIds].map((permissionId) => (
+          <input
+            key={permissionId}
+            name="permissionIds"
+            type="hidden"
+            value={permissionId}
+          />
+        ))}
+
+        <div className="grid gap-2 md:grid-cols-2">
+          {permissions.map((permission) => {
+            const label = `${permission.action}:${permission.entity}`;
+            const isLockedOwnerCorePermission =
+              role.name === ORG_ROLE_OWNER &&
+              permission.entity === "role" &&
+              (permission.action === "read" || permission.action === "update");
+            const checked =
+              isLockedOwnerCorePermission || selectedIds.has(permission.id);
+            const checkboxDisabled =
+              !canEditRole || isLockedOwnerCorePermission || isSaving;
+            return (
+              <label
+                className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+                htmlFor={`${role.id}-${permission.id}`}
+                key={permission.id}
+              >
+                <span>
+                  <span className="font-medium">{label}</span>
+                  <span className="ml-2 text-muted-foreground">
+                    ({permission.access})
+                  </span>
+                </span>
+                <input
+                  checked={checked}
+                  className="size-4 accent-primary"
+                  disabled={checkboxDisabled}
+                  id={`${role.id}-${permission.id}`}
+                  onChange={() => togglePermission(permission.id)}
+                  type="checkbox"
+                />
+              </label>
+            );
+          })}
+        </div>
+
+        {canEditRole ? (
+          <div className="flex items-center justify-end gap-3 border-border/60 border-t pt-3">
+            {hasChanges ? (
+              <span className="text-muted-foreground text-xs">
+                Unsaved permission changes
+              </span>
+            ) : null}
+            <StatusButton
+              disabled={!hasChanges || isSaving}
+              size="sm"
+              status={isSaving ? "pending" : "idle"}
+              type="submit"
+            >
+              Save permissions
+            </StatusButton>
+          </div>
+        ) : null}
+      </fetcher.Form>
+    </section>
+  );
+}
+
+function DeleteRoleButton({
+  roleId,
+  disabled,
+}: {
+  roleId: string;
+  disabled: boolean;
+}) {
+  const fetcher = useFetcher();
+  const dc = useDoubleCheck();
+  return (
+    <fetcher.Form method="POST">
+      <AuthenticityTokenInput />
+      <input name="intent" type="hidden" value="delete-role" />
+      <input name="roleId" type="hidden" value={roleId} />
+      <Button
+        disabled={disabled || fetcher.state !== "idle"}
+        size="sm"
+        title={
+          disabled ? "Reassign members before deleting this role" : undefined
+        }
+        type="submit"
+        variant={dc.doubleCheck ? "destructive" : "outline"}
+        {...dc.getButtonProps()}
+      >
+        <Trash2 aria-hidden className="mr-1.5 h-3.5 w-3.5" />
+        {dc.doubleCheck ? "Confirm delete" : "Delete role"}
+      </Button>
+    </fetcher.Form>
   );
 }
 
@@ -685,39 +998,70 @@ function RevokeInviteButton({ inviteId }: { inviteId: string }) {
   );
 }
 
-function PermissionToggle({
-  roleId,
-  permissionId,
-  enabled,
-  disabled,
+function OrganisationSettingsTabContent({
+  actionResult,
+  canUpdateOrganisation,
+  organisationName,
 }: {
-  roleId: string;
-  permissionId: string;
-  enabled: boolean;
-  disabled: boolean;
+  actionResult: SubmissionResult<string[]> | null | undefined;
+  canUpdateOrganisation: boolean;
+  organisationName: string;
 }) {
-  const fetcher = useFetcher();
-  const csrfToken = useAuthenticityToken();
-  const pending = fetcher.state !== "idle";
+  const isPending = useIsPending();
+  const [settingsForm, settingsFields] = useForm({
+    id: "update-organisation-form",
+    constraint: getZodConstraint(UpdateOrganisationSchema),
+    lastResult: actionResult,
+    onValidate({ formData }) {
+      return parseWithZod(formData, { schema: UpdateOrganisationSchema });
+    },
+    shouldRevalidate: "onBlur",
+    defaultValue: {
+      intent: "update-organisation",
+      name: organisationName,
+    },
+  });
+
   return (
-    <input
-      aria-label="Toggle permission"
-      checked={enabled}
-      disabled={disabled || pending}
-      id={`${roleId}-${permissionId}`}
-      onChange={() => {
-        fetcher.submit(
-          {
-            csrf: csrfToken,
-            intent: "toggle-role-permission",
-            roleId,
-            permissionId,
-            enabled: enabled ? "false" : "true",
-          },
-          { method: "POST" }
-        );
-      }}
-      type="checkbox"
-    />
+    <TabsContent className="mt-6 space-y-6" value="settings">
+      {canUpdateOrganisation ? (
+        <section className="space-y-4 rounded-lg border bg-muted/20 p-6">
+          <div>
+            <h2 className="font-semibold text-xl">Organisation settings</h2>
+            <p className="text-muted-foreground text-sm">
+              Update your organisation&apos;s display name.
+            </p>
+          </div>
+          <Form
+            className="max-w-md space-y-4"
+            method="POST"
+            {...getFormProps(settingsForm)}
+          >
+            <AuthenticityTokenInput />
+            <input name="intent" type="hidden" value="update-organisation" />
+            <div className="space-y-2">
+              <Label htmlFor={settingsFields.name.id}>Organisation name</Label>
+              <Input
+                {...getInputProps(settingsFields.name, { type: "text" })}
+              />
+              <ErrorList errors={settingsFields.name.errors} />
+            </div>
+            <ErrorList errors={settingsForm.errors} id={settingsForm.errorId} />
+            <StatusButton
+              disabled={isPending}
+              status={isPending ? "pending" : (settingsForm.status ?? "idle")}
+              type="submit"
+            >
+              Save changes
+            </StatusButton>
+          </Form>
+        </section>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          You need the <code>update:organisation</code> permission to edit
+          organisation settings.
+        </p>
+      )}
+    </TabsContent>
   );
 }

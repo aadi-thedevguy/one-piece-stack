@@ -8,6 +8,7 @@ export interface TrackEventInput {
   organisationId?: string | null;
   type: string;
   userId?: string | null;
+  userRole?: string | null;
 }
 
 export async function getAppSettings() {
@@ -24,30 +25,6 @@ export async function setEventTrackingEnabled(enabled: boolean) {
     create: { id: APP_SETTINGS_ID, eventTrackingEnabled: enabled },
     update: { eventTrackingEnabled: enabled },
   });
-}
-
-/**
- * Records a product analytics event. No-ops when tracking is disabled
- * or when persistence fails so callers are never blocked.
- */
-export async function trackEvent(input: TrackEventInput) {
-  try {
-    const settings = await getAppSettings();
-    if (!settings.eventTrackingEnabled) {
-      return;
-    }
-
-    await prisma.event.create({
-      data: {
-        type: input.type,
-        userId: input.userId ?? undefined,
-        organisationId: input.organisationId ?? undefined,
-        metadata: input.metadata,
-      },
-    });
-  } catch {
-    // Intentionally swallow — analytics must not break primary flows.
-  }
 }
 
 export function parseSuperadminEmails(
@@ -80,10 +57,80 @@ export async function userIsSuperadmin(userId: string) {
     return true;
   }
 
-  if (!roleNames.includes("admin")) {
-    return false;
-  }
-
   const allowlist = parseSuperadminEmails();
   return allowlist.includes(user.email.toLowerCase());
+}
+
+/**
+ * Resolves the actor's organisationId and effective role name for analytics events
+ * when callers do not pass them explicitly.
+ */
+async function resolveEventActorContext(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      email: true,
+      organisationId: true,
+      roles: { where: { scope: "platform" }, select: { name: true } },
+      organisationMemberships: {
+        select: {
+          organisationId: true,
+          role: { select: { name: true } },
+        },
+        take: 1,
+      },
+    },
+  });
+
+  if (!user) {
+    return { organisationId: null, userRole: null };
+  }
+
+  const membership = user.organisationMemberships[0] ?? null;
+  const organisationId = membership?.organisationId ?? user.organisationId;
+  const platformRoles = user.roles.map((role) => role.name);
+  const isAllowlistedSuperadmin = parseSuperadminEmails().includes(
+    user.email.toLowerCase()
+  );
+
+  let userRole = membership?.role.name ?? "user";
+  if (platformRoles.includes("superadmin") || isAllowlistedSuperadmin) {
+    userRole = "superadmin";
+  }
+
+  return { organisationId, userRole };
+}
+
+/**
+ * Records a product analytics event enriched with actor role and organisation.
+ * No-ops when tracking is disabled or persistence fails so callers never block.
+ */
+export async function trackEvent(input: TrackEventInput) {
+  try {
+    const settings = await getAppSettings();
+    if (!settings.eventTrackingEnabled) {
+      return;
+    }
+
+    let organisationId = input.organisationId ?? null;
+    let userRole = input.userRole ?? null;
+
+    if (input.userId && (organisationId === null || userRole === null)) {
+      const resolved = await resolveEventActorContext(input.userId);
+      organisationId = organisationId ?? resolved.organisationId;
+      userRole = userRole ?? resolved.userRole;
+    }
+
+    await prisma.event.create({
+      data: {
+        type: input.type,
+        userId: input.userId ?? undefined,
+        userRole: userRole ?? undefined,
+        organisationId: organisationId ?? undefined,
+        metadata: input.metadata,
+      },
+    });
+  } catch {
+    // Intentionally swallow — analytics must not break primary flows.
+  }
 }

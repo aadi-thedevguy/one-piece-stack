@@ -1,6 +1,8 @@
 import { type MiddlewareFunction, redirect } from "react-router";
 import { userIdContext } from "~/context";
+import { userIsSuperadmin } from "~/lib/analytics.server";
 import { authSessionStorage } from "~/lib/auth/session.server";
+import { getOrganisationBillingStateForUser } from "~/lib/billing.server";
 import { prisma } from "~/lib/db.server";
 
 export const requireUserMiddleware: MiddlewareFunction = async ({
@@ -31,6 +33,28 @@ export const requireUserMiddleware: MiddlewareFunction = async ({
   }
 
   context.set(userIdContext, sessionRecord.userId);
+};
+
+/**
+ * Redirects an expired-trial organisation's owner and members to /plans.
+ * Exempts superadmin users so platform administration stays unblocked.
+ */
+export const requireActivePlanMiddleware: MiddlewareFunction = async ({
+  context,
+}) => {
+  const userId = context.get(userIdContext) as string | undefined;
+  if (!userId) {
+    return;
+  }
+
+  if (await userIsSuperadmin(userId)) {
+    return;
+  }
+
+  const billing = await getOrganisationBillingStateForUser(userId);
+  if (billing?.isExpired) {
+    throw redirect("/plans?trialExpired=1");
+  }
 };
 
 export const requireAnonymousMiddleware: MiddlewareFunction = async ({

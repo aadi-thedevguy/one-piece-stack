@@ -1,30 +1,38 @@
+# Local infrastructure stack for One Piece Stack.
+# If you are running the app locally without Docker (e.g. via `pnpm dev`),
+# you only need the backing services below — simply run `pnpm dev:offline` or `docker compose up -d`.
+#
+# The `server` service (and its `develop` watch mode) is commented out by default so it does not
+# build the app image or bind port 3000 while you run the dev server on your host machine.
+# Uncomment the `server` block below if you ever need to run the app server inside Docker.
 services:
-    server:
-      build:
-        context: .
-        # target: development
-      restart: always
-      depends_on:
-        - postgres
-      ports:
-        - 3000:3000
-      env_file:
-        - .env
-
-      # establish docker compose watch mode for the api service
-      develop:
-        # specify the files to watch for changes
-        watch:
-          # it'll watch for changes in package.json and package-lock.json and rebuild the container and image if there are any changes
-          - path: ./package.json
-            action: rebuild
-          - path: ./package-lock.json
-            action: rebuild
-
-          # it'll watch for changes in the backend directory and sync the changes with the container real time
-          - path: ./app
-            target: /app
-            action: sync
+    # # Containerized app server (optional — uncomment if you want to run the app inside Docker).
+    # server:
+    #   build:
+    #     context: .
+    #     # target: development
+    #   restart: always
+    #   depends_on:
+    #     - postgres
+    #   ports:
+    #     - 3000:3000
+    #   env_file:
+    #     - .env
+    #
+    #   # Establish Docker Compose watch mode for the server service
+    #   develop:
+    #     # Specify the files to watch for changes
+    #     watch:
+    #       # Watch package.json / lockfile changes and rebuild the container image
+    #       - path: ./package.json
+    #         action: rebuild
+    #       - path: ./package-lock.json
+    #         action: rebuild
+    #
+    #       # Watch app changes and sync them with the container in real time
+    #       - path: ./app
+    #         target: /app
+    #         action: sync
 
     postgres:
         image: postgres

@@ -2,11 +2,13 @@ import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod";
 import type { SEOHandle } from "@nasa-gcn/remix-seo";
 import { Form, useSearchParams } from "react-router";
+import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import { ErrorList, OTPField } from "~/components/layout/forms";
 import { Spacer } from "~/components/layout/spacer";
 import { StatusButton } from "~/components/layout/status-button";
+import { validateCSRF } from "~/lib/csrf.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
 import { useIsPending } from "~/lib/utils";
 import {
@@ -27,7 +29,8 @@ export const handle: SEOHandle = {
 
 export async function action({ request }: Route.ActionArgs) {
   const formData = await request.formData();
-  await checkHoneypot(formData);
+  await validateCSRF(formData, request.headers);
+  checkHoneypot(formData);
   return validateRequest(request, formData);
 }
 
@@ -66,7 +69,7 @@ export default function VerifyRoute({ actionData }: Route.ComponentProps) {
     id: "verify-form",
     constraint: getZodConstraint(VerifySchema),
     lastResult: actionData?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: VerifySchema });
     },
     defaultValue: {
@@ -91,6 +94,7 @@ export default function VerifyRoute({ actionData }: Route.ComponentProps) {
         </div>
         <div className="flex w-full gap-2">
           <Form method="POST" {...getFormProps(form)} className="flex-1">
+            <AuthenticityTokenInput />
             <HoneypotInputs />
             <div className="flex items-center justify-center">
               <OTPField

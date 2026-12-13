@@ -3,12 +3,9 @@ import { faker } from "@faker-js/faker";
 import bcrypt from "bcryptjs";
 import { UniqueEnforcer } from "enforce-unique";
 import { CURRENCIES, INTERVALS, PLANS, PRICING_PLANS } from "~/constants/index";
+import { getDefaultTrialEndDate } from "~/lib/billing.server";
 import { prisma } from "~/lib/db.server";
-import {
-  ORG_ROLE_ADMIN,
-  ORG_ROLE_MEMBER,
-  ORG_ROLE_OWNER,
-} from "~/lib/organisation";
+import { ORG_ROLE_MEMBER, ORG_ROLE_OWNER } from "~/lib/organisation";
 import {
   createOrganisationWithOwner,
   ensureOrganisationPermissions,
@@ -18,6 +15,7 @@ import {
 import { getOrCreateCustomer, getOrCreateProduct } from "~/lib/payment.server";
 
 const uniqueUsernameEnforcer = new UniqueEnforcer();
+const USERNAME_SANITIZE_REGEX = /[^a-z0-9_]/g;
 
 function createUser() {
   const firstName = faker.person.firstName();
@@ -26,16 +24,14 @@ function createUser() {
   const username = uniqueUsernameEnforcer
     .enforce(
       () =>
-        faker.string.alphanumeric({ length: 2 }) +
-        "_" +
-        faker.internet.username({
+        `${faker.string.alphanumeric({ length: 2 })}_${faker.internet.username({
           firstName: firstName.toLowerCase(),
           lastName: lastName.toLowerCase(),
-        })
+        })}`
     )
     .slice(0, 20)
     .toLowerCase()
-    .replace(/[^a-z0-9_]/g, "_");
+    .replace(USERNAME_SANITIZE_REGEX, "_");
   return {
     username,
     name: `${firstName} ${lastName}`,
@@ -43,7 +39,6 @@ function createUser() {
   };
 }
 
-// Helper function to create a password hash
 export function createPassword(password: string = faker.internet.password()) {
   return {
     hash: bcrypt.hashSync(password, 10),
@@ -66,6 +61,7 @@ async function createPlansAndPrices() {
         planID: plan.id,
         name: plan.name,
         description: plan.description,
+        maxSeats: plan.maxSeats,
         isPopular: plan.isPopular,
         features: {
           create: plan.features.map((f) => ({ description: f })),
@@ -74,15 +70,41 @@ async function createPlansAndPrices() {
     });
 
     for (const interval of Object.values(INTERVALS)) {
-      if (plan.prices[interval]) {
-        const currencies = Array.from(new Set(Object.values(CURRENCIES)));
-        for (const currency of currencies) {
-          const amount =
-            plan.prices[interval][
-              currency as keyof (typeof plan.prices)[typeof interval]
-            ];
-          if (typeof amount === "number" && amount > 0) {
-            const productName = `${plan.name} - ${interval} - ${currency}`;
+      if (!plan.prices[interval]) {
+        continue;
+      }
+      const currencies = Array.from(new Set(Object.values(CURRENCIES)));
+      for (const currency of currencies) {
+        const amount =
+          plan.prices[interval][
+            currency as keyof (typeof plan.prices)[typeof interval]
+          ];
+        if (typeof amount !== "number") {
+          continue;
+        }
+
+        // $0 Free plan does not require a Dodo Payments product.
+        if (amount === 0) {
+          const priceID = `free_${plan.id}_${interval.toLowerCase()}_${currency.toLowerCase()}`;
+          await prisma.price.upsert({
+            where: { priceID },
+            create: {
+              priceID,
+              planId: createdPlan.id,
+              amount: 0,
+              currency,
+              interval,
+            },
+            update: {},
+          });
+          continue;
+        }
+
+        const productName = `${plan.name} - ${interval} - ${currency}`;
+        let priceID = `local_${plan.id}_${interval.toLowerCase()}_${currency.toLowerCase()}`;
+
+        if (process.env.DODO_PAYMENTS_API_KEY) {
+          try {
             const dodoProduct = await getOrCreateProduct({
               name: productName,
               description: plan.description,
@@ -99,36 +121,39 @@ async function createPlansAndPrices() {
                 purchasing_power_parity: true,
               },
             });
-
-            const priceID = dodoProduct.product_id;
+            priceID = dodoProduct.product_id;
             console.log(`Using Dodo Product: ${productName} (${priceID})`);
-
-            let price = await prisma.price.findUnique({
-              where: { priceID },
-            });
-
-            if (!price) {
-              price = await prisma.price.create({
-                data: {
-                  priceID,
-                  planId: createdPlan.id,
-                  amount,
-                  currency,
-                  interval,
-                },
-              });
-            }
-
-            if (
-              plan.id === PLANS.STARTER &&
-              interval === INTERVALS.MONTH &&
-              currency === CURRENCIES.USD
-            ) {
-              starterPriceId = priceID;
-              starterPlanDbId = createdPlan.id;
-              starterPriceDbId = price.id;
-            }
+          } catch (error) {
+            console.warn(
+              `Skipping remote Dodo product sync for "${productName}" (${error instanceof Error ? error.message : "error"}); using local fallback priceID.`
+            );
           }
+        }
+
+        let price = await prisma.price.findUnique({
+          where: { priceID },
+        });
+
+        if (!price) {
+          price = await prisma.price.create({
+            data: {
+              priceID,
+              planId: createdPlan.id,
+              amount,
+              currency,
+              interval,
+            },
+          });
+        }
+
+        if (
+          plan.id === PLANS.STARTER &&
+          interval === INTERVALS.MONTH &&
+          currency === CURRENCIES.USD
+        ) {
+          starterPriceId = priceID;
+          starterPlanDbId = createdPlan.id;
+          starterPriceDbId = price.id;
         }
       }
     }
@@ -143,7 +168,7 @@ async function seed() {
 
   if (!process.env.DODO_PAYMENTS_API_KEY) {
     console.warn(
-      "DODO_PAYMENTS_API_KEY is not set. Seeding will continue, but payment features will not work."
+      "DODO_PAYMENTS_API_KEY is not set. Seeding will continue, but payment checkout will not work."
     );
   }
 
@@ -168,6 +193,22 @@ async function seed() {
   await prisma.permission.deleteMany();
   console.timeEnd("🧹 Cleaned up the database...");
 
+  // ---------------------------------------------------------------------------
+  // PERMISSIONS GUIDE (How to add permissions when creating a new DB entity)
+  // ---------------------------------------------------------------------------
+  // 1. Check whether the entity already exists in the `Permission` table
+  //    (`@@unique([action, entity, access])`). Examples already defined:
+  //    - Platform / feature entities: "user", "note" (actions: create/read/update/delete, access: "own" | "any")
+  //    - Organisation entities: "organisation", "member", "role", "invite" (access: "any")
+  // 2. If the entity ALREADY exists (for example "note"), REUSE the existing
+  //    Permission rows via `upsert` and connect them to your roles rather than
+  //    creating duplicate entities or mismatched names.
+  // 3. If you add a NEW Prisma model/entity that needs RBAC:
+  //    - Add its entity string to `entities` below (with `own`/`any`), AND
+  //    - If organisation roles should grant/toggle permissions on it in
+  //      `/organisation/$slug/dashboard`, also add it to `ORG_ADMIN_ENTITIES`
+  //      or `ensureOrganisationPermissions()` in `app/lib/organisation.server.ts`.
+  // ---------------------------------------------------------------------------
   console.time("🔑 Creating permissions...");
   const entities = ["user", "note"];
   const actions = ["create", "read", "update", "delete"];
@@ -175,27 +216,27 @@ async function seed() {
   for (const entity of entities) {
     for (const action of actions) {
       for (const access of accesses) {
-        await prisma.permission.create({ data: { entity, action, access } });
+        await prisma.permission.upsert({
+          where: {
+            action_entity_access: { entity, action, access },
+          },
+          create: { entity, action, access },
+          update: {},
+        });
       }
     }
   }
+  await ensureOrganisationPermissions();
   console.timeEnd("🔑 Created permissions...");
 
-  console.time("👑 Creating roles...");
-  await prisma.role.create({
-    data: {
-      name: "admin",
-      permissions: {
-        connect: await prisma.permission.findMany({
-          select: { id: true },
-          where: { access: "any" },
-        }),
-      },
-    },
-  });
+  // Platform roles: ONLY `user` and `superadmin` exist on scope = "platform".
+  // Organisation Admins ("owner") are strictly tenant-scoped inside OrganisationMember.
+  console.time("👑 Creating platform roles...");
   await prisma.role.create({
     data: {
       name: "user",
+      scope: "platform",
+      description: "Standard signed-in user",
       permissions: {
         connect: await prisma.permission.findMany({
           select: { id: true },
@@ -207,8 +248,9 @@ async function seed() {
   await prisma.role.create({
     data: {
       name: "superadmin",
+      scope: "platform",
       description:
-        "Platform analytics access. Admins listed in SUPERADMIN_EMAILS are also allowed.",
+        "Platform owner / developer with global analytics and cross-organisation management.",
       permissions: {
         connect: await prisma.permission.findMany({
           select: { id: true },
@@ -217,8 +259,7 @@ async function seed() {
       },
     },
   });
-  await ensureOrganisationPermissions();
-  console.timeEnd("👑 Created roles...");
+  console.timeEnd("👑 Created platform roles...");
 
   console.time("⚙️ Creating app settings...");
   await prisma.appSettings.create({
@@ -226,8 +267,8 @@ async function seed() {
   });
   console.timeEnd("⚙️ Created app settings");
 
-  console.time("🐨 Creating admin + superadmin user...");
-  let adminUser = await prisma.user.create({
+  console.time("🐨 Creating superadmin user...");
+  let superadminUser = await prisma.user.create({
     select: { id: true, email: true, name: true, username: true },
     data: {
       email: "thedevguy99@gmail.com",
@@ -237,38 +278,49 @@ async function seed() {
       password: { create: createPassword("password") },
       roles: {
         connect: [
-          { scope_name: { scope: "platform", name: "admin" } },
           { scope_name: { scope: "platform", name: "superadmin" } },
           { scope_name: { scope: "platform", name: "user" } },
         ],
       },
     },
   });
-  console.timeEnd("🐨 Created admin + superadmin user");
+  console.timeEnd("🐨 Created superadmin user");
 
   const { starterPriceId, starterPlanDbId, starterPriceDbId } =
     await createPlansAndPrices();
 
-  if (starterPriceId && starterPlanDbId && starterPriceDbId) {
-    console.time("✨ Creating admin subscription...");
+  if (
+    starterPriceId &&
+    starterPlanDbId &&
+    starterPriceDbId &&
+    process.env.DODO_PAYMENTS_API_KEY
+  ) {
+    try {
+      console.time("✨ Creating superadmin Dodo customer...");
+      const customer = await getOrCreateCustomer(
+        superadminUser.email,
+        superadminUser.name as string
+      );
+      console.log(`Using Dodo Customer: ${customer.customer_id}`);
 
-    const customer = await getOrCreateCustomer(
-      adminUser.email,
-      adminUser.name as string
-    );
-    console.log(`Using Dodo Customer: ${customer.customer_id}`);
-
-    adminUser = await prisma.user.update({
-      where: { id: adminUser.id },
-      data: { customerId: customer.customer_id },
-      select: { id: true, email: true, name: true, username: true },
-    });
-    console.timeEnd("✨ Created admin subscription...");
+      superadminUser = await prisma.user.update({
+        where: { id: superadminUser.id },
+        data: { customerId: customer.customer_id },
+        select: { id: true, email: true, name: true, username: true },
+      });
+      console.timeEnd("✨ Created superadmin Dodo customer...");
+    } catch (error) {
+      console.warn(
+        `Skipping Dodo customer creation (${error instanceof Error ? error.message : "error"}).`
+      );
+    }
   }
 
   console.time("🌱 Creating users...");
 
-  const plan = await prisma.plan.findFirst();
+  const plan = await prisma.plan.findFirst({
+    where: { planID: PLANS.STARTER },
+  });
   const price = await prisma.price.findFirst({ where: { planId: plan?.id } });
   const createdUsers: Array<{
     id: string;
@@ -296,7 +348,7 @@ async function seed() {
           userId: user.id,
           planId: plan.id,
           priceId: price.id,
-          interval: "month",
+          interval: price.interval,
           status: "active",
           currentPeriodStart: new Date(),
           currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -306,44 +358,44 @@ async function seed() {
   }
   console.timeEnd("✅ Created 10 users.");
 
-  console.time("🏢 Creating organisations for every user...");
-  // Demo shared workspace — admin is owner; a few seeded users join as members.
+  console.time("🏢 Creating single-organisation memberships...");
+  // Demo shared workspace — superadminUser is single Admin/Owner; first user joins as Member (2 / 3 free seats).
   const demoOrganisation = await createOrganisationWithOwner({
     name: "One Piece Demo Org",
     slug: "one-piece-demo",
     supportEmail: "support@example.com",
-    ownerUserId: adminUser.id,
-    maxSeats: null,
+    ownerUserId: superadminUser.id,
+    maxSeats: PRICING_PLANS[PLANS.FREE].maxSeats,
+    trialEndsAt: getDefaultTrialEndDate(),
     setAsPrimary: true,
   });
 
-  const { ownerRole, adminRole, memberRole } =
+  const { ownerRole, memberRole } =
     await ensureOrganisationRolesForOrganisation(demoOrganisation.id);
 
-  for (const [index, member] of createdUsers.slice(0, 3).entries()) {
-    const roleId =
-      index === 0 ? adminRole.id : index === 1 ? adminRole.id : memberRole.id;
+  if (createdUsers[0]) {
     await prisma.organisationMember.create({
       data: {
         organisationId: demoOrganisation.id,
-        userId: member.id,
-        roleId,
+        userId: createdUsers[0].id,
+        roleId: memberRole.id,
       },
+    });
+    await prisma.user.update({
+      where: { id: createdUsers[0].id },
+      data: { organisationId: demoOrganisation.id },
     });
   }
 
-  // Every remaining user (and demo joiners) also get a personal primary workspace.
-  for (const user of createdUsers) {
+  // Remaining seeded users each receive their own single personal organisation (Free 3-seat, 15-day trial).
+  for (const user of createdUsers.slice(1)) {
     await ensureUserHasOrganisation(user);
   }
 
-  // Admin already has demo as primary via createOrganisationWithOwner.
-  await ensureUserHasOrganisation(adminUser);
-
   console.log(
-    `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with tenant roles ${ORG_ROLE_OWNER}/${ORG_ROLE_ADMIN}/${ORG_ROLE_MEMBER} (owner role id ${ownerRole.id.slice(0, 6)}…)`
+    `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with tenant roles ${ORG_ROLE_OWNER}/${ORG_ROLE_MEMBER} (owner role id ${ownerRole.id.slice(0, 6)}…)`
   );
-  console.timeEnd("🏢 Creating organisations for every user...");
+  console.timeEnd("🏢 Creating single-organisation memberships...");
 
   console.timeEnd("🌱 Database has been seeded");
 }

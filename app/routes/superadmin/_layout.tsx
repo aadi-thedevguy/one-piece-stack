@@ -1,5 +1,5 @@
 import { invariantResponse } from "@epic-web/invariant";
-import { Building2, ChartColumn, Settings2, Users } from "lucide-react";
+import { Building2, ChartColumn, Settings2 } from "lucide-react";
 import {
   data,
   Link,
@@ -22,21 +22,14 @@ const NAV_ITEMS = [
   {
     to: "/superadmin/dashboard",
     label: "Insights",
-    description: "Product analytics",
+    description: "Analytics & org journeys",
     icon: ChartColumn,
     end: true,
   },
   {
-    to: "/admin/dashboard",
-    label: "Users",
-    description: "Accounts & bans",
-    icon: Users,
-    end: false,
-  },
-  {
     to: "/superadmin/organizations",
     label: "Organizations",
-    description: "Tenancy readiness",
+    description: "Browse & manage workspaces",
     icon: Building2,
     end: false,
   },
@@ -67,13 +60,13 @@ export default function SuperadminLayout() {
           <div className="flex h-full flex-col px-4 py-6">
             <div className="mb-6 px-2">
               <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.18em]">
-                Platform
+                Platform Owner
               </p>
               <h1 className="mt-1 font-semibold text-lg tracking-tight">
                 Superadmin
               </h1>
               <p className="mt-1 text-muted-foreground text-sm leading-snug">
-                Manage users, organizations, and product insights.
+                Platform-wide analytics, organisation oversight, and telemetry.
               </p>
             </div>
 
@@ -129,12 +122,12 @@ export default function SuperadminLayout() {
                   </Badge>
                 </div>
                 <p className="mt-2 text-muted-foreground text-xs leading-relaxed">
-                  Toggle from{" "}
+                  Manage event tracking from{" "}
                   <Link
                     className="underline underline-offset-2"
-                    to="/admin/dashboard"
+                    to="/superadmin/dashboard"
                   >
-                    admin settings
+                    Insights
                   </Link>
                   . Disclosed in privacy and terms.
                 </p>

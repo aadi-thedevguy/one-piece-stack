@@ -1,16 +1,21 @@
 import { createId } from "@paralleldrive/cuid2";
+import { PLANS, PRICING_PLANS } from "~/constants/index";
+import { getDefaultTrialEndDate } from "~/lib/billing.server";
 import { prisma } from "~/lib/db.server";
-import {
-  ORG_ROLE_ADMIN,
-  ORG_ROLE_MEMBER,
-  ORG_ROLE_OWNER,
-} from "~/lib/organisation";
+import { ORG_ROLE_MEMBER, ORG_ROLE_OWNER } from "~/lib/organisation";
 
-export const ORG_PERMISSION_ENTITIES = [
+export const ORG_ADMIN_ENTITIES = [
   "organisation",
   "member",
   "role",
   "invite",
+] as const;
+
+export const ORG_NOTE_ENTITY = "note" as const;
+
+export const ORG_PERMISSION_ENTITIES = [
+  ...ORG_ADMIN_ENTITIES,
+  ORG_NOTE_ENTITY,
 ] as const;
 
 export const ORG_PERMISSION_ACTIONS = [
@@ -21,7 +26,8 @@ export const ORG_PERMISSION_ACTIONS = [
 ] as const;
 
 export type OrgPermissionString =
-  `${(typeof ORG_PERMISSION_ACTIONS)[number]}:${(typeof ORG_PERMISSION_ENTITIES)[number]}`;
+  | `${(typeof ORG_PERMISSION_ACTIONS)[number]}:${(typeof ORG_PERMISSION_ENTITIES)[number]}`
+  | `${(typeof ORG_PERMISSION_ACTIONS)[number]}:${(typeof ORG_PERMISSION_ENTITIES)[number]}:${"own" | "any"}`;
 
 const SLUG_SANITIZE_REGEX = /[^a-z0-9]+/g;
 const SLUG_TRIM_REGEX = /^-+|-+$/g;
@@ -60,85 +66,95 @@ export async function expireStaleOrganisationInvites(
 }
 
 /**
- * Upserts org-scoped Permission rows onto the shared Permission table
- * (action/entity/access = any).
+ * Reuses existing Permission rows (e.g. `note` seeded in prisma/seed.ts) via upsert
+ * so duplicate permissions are never created across platform and org roles.
  */
 export async function ensureOrganisationPermissions() {
-  const permissionQueries = ORG_PERMISSION_ENTITIES.flatMap((entity) =>
-    ORG_PERMISSION_ACTIONS.map((action) =>
+  const specs: Array<{
+    action: string;
+    entity: string;
+    access: "own" | "any";
+    description: string;
+  }> = [];
+
+  for (const entity of ORG_ADMIN_ENTITIES) {
+    for (const action of ORG_PERMISSION_ACTIONS) {
+      specs.push({
+        action,
+        entity,
+        access: "any",
+        description: `Organisation ${action} ${entity}`,
+      });
+    }
+  }
+
+  for (const action of ORG_PERMISSION_ACTIONS) {
+    for (const access of ["own", "any"] as const) {
+      specs.push({
+        action,
+        entity: ORG_NOTE_ENTITY,
+        access,
+        description: `Note ${action} (${access})`,
+      });
+    }
+  }
+
+  return Promise.all(
+    specs.map((spec) =>
       prisma.permission.upsert({
         where: {
-          action_entity_access: { action, entity, access: "any" },
+          action_entity_access: {
+            action: spec.action,
+            entity: spec.entity,
+            access: spec.access,
+          },
         },
-        create: {
-          action,
-          entity,
-          access: "any",
-          description: `Organisation ${action} ${entity}`,
-        },
+        create: spec,
         update: {},
         select: { id: true, action: true, entity: true, access: true },
       })
     )
   );
-  return Promise.all(permissionQueries);
-}
-
-function permissionMatches(
-  permission: { action: string; entity: string },
-  action: string,
-  entity: string
-) {
-  return permission.action === action && permission.entity === entity;
 }
 
 async function createOrganisationRolesInTx(
   tx: Pick<typeof prisma, "role">,
   organisationId: string,
-  permissions: Array<{ id: string; action: string; entity: string }>
+  permissions: Array<{
+    id: string;
+    action: string;
+    entity: string;
+    access: string;
+  }>
 ) {
   const allPermissionIds = permissions.map((permission) => ({
     id: permission.id,
   }));
 
-  const adminPermissionIds = permissions
-    .filter(
-      (permission) =>
-        !(
-          permissionMatches(permission, "delete", "organisation") ||
-          permissionMatches(permission, "delete", "role")
-        )
-    )
-    .map((permission) => ({ id: permission.id }));
-
   const memberPermissionIds = permissions
     .filter(
       (permission) =>
-        permission.action === "read" &&
-        (permission.entity === "organisation" || permission.entity === "member")
+        (permission.action === "read" &&
+          (permission.entity === "organisation" ||
+            permission.entity === "member") &&
+          permission.access === "any") ||
+        (permission.entity === ORG_NOTE_ENTITY && permission.access === "own")
     )
     .map((permission) => ({ id: permission.id }));
 
   const roleSpecs = [
     {
       name: ORG_ROLE_OWNER,
-      description: "Organisation owner with full control",
+      description: "Single organisation Owner with full workspace control",
       permissionIds: allPermissionIds,
     },
     {
-      name: ORG_ROLE_ADMIN,
-      description: "Manage members, invites, and role permissions",
-      permissionIds: adminPermissionIds,
-    },
-    {
       name: ORG_ROLE_MEMBER,
-      description: "Standard organisation member",
+      description: "Standard organisation member with own note permissions",
       permissionIds: memberPermissionIds,
     },
   ];
 
-  // Create with defaults if missing; never overwrite permissions on existing
-  // tenant roles so dashboard toggles are preserved.
   const ensureRole = async ({
     name,
     description,
@@ -167,16 +183,14 @@ async function createOrganisationRolesInTx(
     });
   };
 
-  const [ownerRole, adminRole, memberRole] = await Promise.all(
-    roleSpecs.map(ensureRole)
-  );
+  const [ownerRole, memberRole] = await Promise.all(roleSpecs.map(ensureRole));
 
-  return { ownerRole, adminRole, memberRole };
+  return { ownerRole, memberRole };
 }
 
 /**
- * Ensures tenant-scoped owner / org-admin / member Role rows exist
- * for the given organisation without modifying existing permission links.
+ * Ensures tenant-scoped owner / member Role rows exist for the given
+ * organisation without overwriting existing customized permission links.
  */
 export async function ensureOrganisationRolesForOrganisation(
   organisationId: string
@@ -190,7 +204,8 @@ export async function createOrganisationWithOwner({
   slug,
   supportEmail,
   ownerUserId,
-  maxSeats = null,
+  maxSeats = PRICING_PLANS[PLANS.FREE].maxSeats,
+  trialEndsAt = getDefaultTrialEndDate(),
   setAsPrimary = true,
 }: {
   name: string;
@@ -198,19 +213,35 @@ export async function createOrganisationWithOwner({
   supportEmail?: string | null;
   ownerUserId: string;
   maxSeats?: number | null;
+  trialEndsAt?: Date | null;
   setAsPrimary?: boolean;
 }) {
+  const existingMembership = await prisma.organisationMember.findUnique({
+    where: { userId: ownerUserId },
+    select: { id: true },
+  });
+  if (existingMembership) {
+    throw new Error("USER_ALREADY_HAS_ORGANISATION");
+  }
+
   const permissions = await ensureOrganisationPermissions();
 
-  const organisation = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const created = await tx.organisation.create({
       data: {
         name,
         slug,
         supportEmail: supportEmail || null,
         maxSeats,
+        trialEndsAt,
       },
-      select: { id: true, name: true, slug: true, maxSeats: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        maxSeats: true,
+        trialEndsAt: true,
+      },
     });
 
     const { ownerRole } = await createOrganisationRolesInTx(
@@ -228,21 +259,36 @@ export async function createOrganisationWithOwner({
     });
 
     if (setAsPrimary) {
-      await tx.user.updateMany({
-        where: { id: ownerUserId, organisationId: null },
+      await tx.user.update({
+        where: { id: ownerUserId },
         data: { organisationId: created.id },
       });
     }
 
     return created;
   });
+}
 
-  return organisation;
+export async function findActivePendingInviteForEmail(email: string) {
+  return prisma.organisationInvite.findFirst({
+    where: {
+      email: { equals: email.trim().toLowerCase(), mode: "insensitive" },
+      status: "pending",
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      token: true,
+      organisationId: true,
+      organisation: { select: { name: true, slug: true } },
+    },
+  });
 }
 
 /**
- * Every user must have a primary Organisation + OrganisationMember row.
- * Creates a personal workspace when missing (signup / seed).
+ * Ensures non-invited users have a single primary Organisation + OrganisationMember row.
+ * Invited users (who have a pending invite matching their email) are NOT given a personal workspace.
  */
 export async function ensureUserHasOrganisation(user: {
   id: string;
@@ -250,44 +296,34 @@ export async function ensureUserHasOrganisation(user: {
   username: string;
   name: string | null;
 }) {
-  const existing = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: {
-      organisationId: true,
-      organisationMemberships: {
-        select: { id: true, organisationId: true },
-        take: 1,
-        orderBy: { createdAt: "asc" },
-      },
-    },
+  const existingMembership = await prisma.organisationMember.findUnique({
+    where: { userId: user.id },
+    select: { id: true, organisationId: true },
   });
 
-  if (!existing) {
-    throw new Error(`User ${user.id} not found`);
-  }
-
-  if (existing.organisationId) {
-    const membership = await prisma.organisationMember.findUnique({
+  if (existingMembership) {
+    await prisma.user.updateMany({
       where: {
-        userId_organisationId: {
-          userId: user.id,
-          organisationId: existing.organisationId,
-        },
+        id: user.id,
+        OR: [
+          { organisationId: null },
+          { organisationId: { not: existingMembership.organisationId } },
+        ],
       },
-      select: { id: true },
+      data: { organisationId: existingMembership.organisationId },
     });
-    if (membership) {
-      return { organisationId: existing.organisationId };
-    }
+    return {
+      organisationId: existingMembership.organisationId,
+      pendingInviteToken: null,
+    };
   }
 
-  if (existing.organisationMemberships[0]) {
-    const organisationId = existing.organisationMemberships[0].organisationId;
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { organisationId },
-    });
-    return { organisationId };
+  const pendingInvite = await findActivePendingInviteForEmail(user.email);
+  if (pendingInvite) {
+    return {
+      organisationId: null,
+      pendingInviteToken: pendingInvite.token,
+    };
   }
 
   const displayName = user.name?.trim() || user.username;
@@ -310,10 +346,12 @@ export async function ensureUserHasOrganisation(user: {
     slug,
     supportEmail: user.email,
     ownerUserId: user.id,
+    maxSeats: PRICING_PLANS[PLANS.FREE].maxSeats,
+    trialEndsAt: getDefaultTrialEndDate(),
     setAsPrimary: true,
   });
 
-  return { organisationId: organisation.id };
+  return { organisationId: organisation.id, pendingInviteToken: null };
 }
 
 export function createOrganisationInviteToken() {

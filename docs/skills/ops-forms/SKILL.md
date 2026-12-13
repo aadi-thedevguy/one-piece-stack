@@ -133,7 +133,7 @@ export default function SignupRoute({ actionData }: Route.ComponentProps) {
 		id: 'signup-form',
 		constraint: getZodConstraint(SignupSchema),
 		lastResult: actionData?.result,
-		onValidate({ formData }) {
+		onValidate({ formData }: { formData: FormData }) {
 			return parseWithZod(formData, { schema: SignupSchema })
 		},
 		shouldRevalidate: 'onBlur',
@@ -596,7 +596,7 @@ export default function LoginRoute({ actionData }: Route.ComponentProps) {
 		id: 'login-form',
 		constraint: getZodConstraint(LoginSchema),
 		lastResult: actionData?.result,
-		onValidate({ formData }) {
+		onValidate({ formData }: { formData: FormData }) {
 			return parseWithZod(formData, { schema: LoginSchema })
 		},
 		shouldRevalidate: 'onBlur',
@@ -684,7 +684,7 @@ export default function NewNoteRoute({ actionData }: Route.ComponentProps) {
 		id: 'note-editor',
 		constraint: getZodConstraint(NoteEditorSchema),
 		lastResult: actionData?.result,
-		onValidate({ formData }) {
+		onValidate({ formData }: { formData: FormData }) {
 			return parseWithZod(formData, { schema: NoteEditorSchema })
 		},
 		defaultValue: {

@@ -17,12 +17,13 @@ import { AuthenticityTokenProvider } from "remix-utils/csrf/react";
 import { HoneypotProvider } from "remix-utils/honeypot/react";
 import { GeneralErrorBoundary } from "~/components/layout/error-boundary";
 import Footer from "~/components/layout/footer";
+import { LocaleSwitch } from "~/components/layout/locale-switch";
 import Navbar from "~/components/layout/navbar";
 import { EpicProgress } from "~/components/layout/progress-bar";
 import { EpicToaster } from "~/components/layout/sonner";
 import { useToast } from "~/components/layout/toaster";
 import { UserDropdown } from "~/components/layout/user-dropdown";
-import { Button } from "~/components/ui/button";
+import { buttonVariants } from "~/components/ui/button";
 import { getUserId, logout } from "~/lib/auth/auth.server";
 import { PlausibleScript } from "~/lib/client/analytics";
 import { ClientHintCheck, getHints } from "~/lib/client/client-hints";
@@ -256,9 +257,12 @@ function App() {
             {loaderData.user ? (
               <UserDropdown />
             ) : (
-              <Button asChild size="lg" type="button" variant="default">
-                <Link to="/login">{loginLabel}</Link>
-              </Button>
+              <Link
+                className={buttonVariants({ size: "lg", variant: "default" })}
+                to="/login"
+              >
+                {loginLabel}
+              </Link>
             )}
           </div>
         </Navbar>
@@ -270,6 +274,10 @@ function App() {
         <Footer>
           <ThemeSwitch
             userPreference={loaderData.requestInfo.userPrefs.theme}
+          />
+          <LocaleSwitch
+            align="start"
+            userPreference={loaderData.requestInfo.userPrefs.locale}
           />
         </Footer>
       </div>

@@ -99,7 +99,7 @@ export default function ForgotPasswordRoute() {
     id: "forgot-password-form",
     constraint: getZodConstraint(ForgotPasswordSchema),
     lastResult: forgotPassword.data?.result,
-    onValidate({ formData }) {
+    onValidate({ formData }: { formData: FormData }) {
       return parseWithZod(formData, { schema: ForgotPasswordSchema });
     },
     shouldRevalidate: "onBlur",
