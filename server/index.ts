@@ -66,8 +66,8 @@ export default createHonoServer({
     if (!ALLOW_INDEXING) {
       server.use(
         createMiddleware(async (c, next) => {
-          c.set("X-Robots-Tag", "noindex, nofollow");
           await next();
+          c.header("X-Robots-Tag", "noindex, nofollow");
         })
       );
     }

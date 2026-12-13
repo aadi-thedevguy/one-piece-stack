@@ -1,39 +1,35 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
-
-const featuresTabData = [
-  {
-    id: "tabOne",
-    title: "Solid Has Neat & Clean User Interface.",
-    desc1:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ut ultricies lacus non fermentum ultrices. Fusce consectetur le.",
-    desc2:
-      "Nam id eleifend dui, id iaculis purus. Etiam lobortis neque nec finibus sagittis. Nulla ligula nunc egestas ut.",
-  },
-  {
-    id: "tabTwo",
-    title: "Ready to Use Pages You Need for a SaaS Business.",
-    desc1:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ut ultricies lacus non fermentum ultrices. Fusce consectetur le.",
-    desc2:
-      "Nam id eleifend dui, id iaculis purus. Etiam lobortis neque nec finibus sagittis. Nulla ligula nunc egestas ut.",
-  },
-  {
-    id: "tabThree",
-    title: "Functional Blog, DB, Auth and Many More",
-    desc1:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ut ultricies lacus non fermentum ultrices. Fusce consectetur le.",
-    desc2:
-      "Nam id eleifend dui, id iaculis purus. Etiam lobortis neque nec finibus sagittis. Nulla ligula nunc egestas ut.",
-  },
-];
+import { useTranslation } from "~/lib/i18n";
 
 function DemoSteps() {
+  const { t } = useTranslation("marketing");
+
+  const featuresTabData = [
+    {
+      id: "tabOne",
+      title: t("marketing.demo.tabOne.title"),
+      desc1: t("marketing.demo.tabOne.desc1"),
+      desc2: t("marketing.demo.tabOne.desc2"),
+    },
+    {
+      id: "tabTwo",
+      title: t("marketing.demo.tabTwo.title"),
+      desc1: t("marketing.demo.tabTwo.desc1"),
+      desc2: t("marketing.demo.tabTwo.desc2"),
+    },
+    {
+      id: "tabThree",
+      title: t("marketing.demo.tabThree.title"),
+      desc1: t("marketing.demo.tabThree.desc1"),
+      desc2: t("marketing.demo.tabThree.desc2"),
+    },
+  ];
+
   return (
     <Tabs
-      className="mx-auto max-w-(--breakpoint-xl) px-4 pt-16 pb-20 md:px-8 2xl:px-0"
+      className="mx-auto max-w-(--breakpoint-xl) pt-16 pb-20"
       defaultValue={featuresTabData[0].id}
     >
-      {/* <!-- Tab Menus --> */}
       <TabsList className="mb-15 flex min-h-fit w-full flex-col gap-2 overflow-x-hidden rounded-lg lg:h-9 lg:flex-row lg:gap-0 lg:border lg:shadow-lg">
         {featuresTabData.map((item, i) => (
           <TabsTrigger
@@ -50,7 +46,6 @@ function DemoSteps() {
           </TabsTrigger>
         ))}
       </TabsList>
-      {/* <!-- Tab Content  --> */}
       {featuresTabData.map((feature) => (
         <TabsContent key={feature.id} value={feature.id}>
           <div className="flex items-center gap-8 bg-background lg:gap-19">

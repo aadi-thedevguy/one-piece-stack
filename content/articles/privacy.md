@@ -26,6 +26,8 @@ In addition to the ways described above, we also process your Personal Data as f
 
 **Online Activity:** Usage data associated with those devices and browsers and your engagement with our Services, including data elements like IP address, plug-ins, language preference, time spent on Sites and Third Party Sites, pages visited, links clicked, payment methods used, and the pages that led you to our Sites and Third Party Sites. We also collect activity indicators, such as mouse activity indicators, to help us detect fraud.
 
+**Product analytics and event tracking:** We may record limited product analytics events (for example successful sign-up, login, and subscription lifecycle webhooks) to operate, secure, and improve the Services. These events can include a user identifier, optional organisation identifier, event type/name, timestamp, and related metadata. Event tracking is enabled by default and can be disabled by a platform admin from the admin dashboard settings; when disabled, new analytics events are not stored.
+
 **Communication and Engagement Information:** We also collect information you choose to share with us through various channels, such as support tickets, emails, or social media. If you respond to emails or surveys from us, we collect your email address, name, and any other data you opt to include in your email or responses.
 
 **Communications:** We use the contact information we have about you to deliver our Services, which may involve sending codes via Email for your authentication or Notifying you about new features.
@@ -35,6 +37,8 @@ In addition to the ways described above, we also process your Personal Data as f
 Depending on your location and subject to applicable law, you may have choices regarding our collection, use, and disclosure of your Personal Data:
 
 If you wish to stop receiving marketing-related emails from us, or you want to know more about what data we have on you and want to remove it entirely, you can message us at [email@adityakhare.com](mailto:email@adityakhare.com)
+
+Platform administrators may disable product event tracking for the application from the admin dashboard. Contact us if you need help with analytics preferences for your organisation.
 
 ## 4. Security and Retention
 

@@ -2,6 +2,7 @@ import type { Payment as BasePayment } from "dodopayments/resources/payments";
 import { type ActionFunctionArgs, data } from "react-router";
 import { Webhook } from "standardwebhooks";
 import { SubscriptionEmail } from "~/components/mails/subscription-email";
+import { trackEvent } from "~/lib/analytics.server";
 import { prisma } from "~/lib/db.server";
 import { sendEmail } from "~/lib/email.server";
 import { dodoClient } from "~/lib/payment.server";
@@ -40,7 +41,20 @@ export async function action({ request }: ActionFunctionArgs) {
     return data({ message: "Method not allowed" }, { status: 405 });
   }
 
-  const event = await getDodoEvent(request);
+  if (!dodoWebhookSecret) {
+    return data(
+      { message: "Dodo Payments webhook secret not configured" },
+      { status: 500 }
+    );
+  }
+
+  let event: WebhookPayload;
+  try {
+    event = await getDodoEvent(request);
+  } catch (err: unknown) {
+    console.error("Webhook signature verification failed:", err);
+    return data({ message: "Invalid webhook signature" }, { status: 401 });
+  }
 
   try {
     switch (event.type) {
@@ -133,6 +147,18 @@ export async function action({ request }: ActionFunctionArgs) {
           });
         }
 
+        // Record analytics only after side effects that can fail (avoids
+        // duplicate events when the provider retries a 500 response).
+        await trackEvent({
+          type: `subscription.webhook.${event.type.split(".").at(-1)}`,
+          userId: user.id,
+          metadata: {
+            subscriptionId: dodoSubscription.subscription_id,
+            status: dodoSubscription.status,
+            plan: price.plan.name,
+          },
+        });
+
         return data({ message: "Success" });
       }
 
@@ -152,7 +178,10 @@ export async function action({ request }: ActionFunctionArgs) {
 
         const dbSubscription = await prisma.subscription.findUnique({
           where: { id: subscriptionId },
-          include: { user: { select: { email: true, name: true } } },
+          include: {
+            user: { select: { email: true, name: true } },
+            plan: { select: { name: true } },
+          },
         });
 
         if (dbSubscription?.user) {
@@ -170,16 +199,24 @@ export async function action({ request }: ActionFunctionArgs) {
             react: (
               <SubscriptionEmail
                 action="cancelled"
+                planName={dbSubscription.plan.name}
                 userFirstName={dbSubscription.user.name ?? "there"}
               />
             ),
+          });
+
+          // After email succeeds so provider retries do not duplicate events.
+          await trackEvent({
+            type: "subscription.webhook.cancelled",
+            userId: dbSubscription.userId,
+            metadata: { subscriptionId },
           });
         }
 
         return data({ message: "Success" });
       }
       default:
-        console.log("Unhandled event type: $event.type");
+        console.log(`Unhandled event type: ${event.type}`);
         return data({ message: "Unhandled event type" });
     }
   } catch (err: unknown) {

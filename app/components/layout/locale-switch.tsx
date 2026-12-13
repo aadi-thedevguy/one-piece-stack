@@ -57,7 +57,11 @@ export function LocaleSwitch({
   });
 
   const optimisticLocale = useOptimisticLocale();
-  const locale = optimisticLocale ?? userPreference ?? DEFAULT_LOCALE;
+  const locale =
+    optimisticLocale ??
+    userPreference ??
+    requestInfo.userPrefs.locale ??
+    DEFAULT_LOCALE;
 
   return (
     <fetcher.Form

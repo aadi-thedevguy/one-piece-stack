@@ -4,6 +4,8 @@ import type { Connection, Password, User } from "prisma/generated/client";
 import { data, redirect } from "react-router";
 import { safeRedirect } from "remix-utils/safe-redirect";
 import { sessionKey } from "~/constants/keys";
+import { trackEvent } from "~/lib/analytics.server";
+import { ensureUserHasOrganisation } from "~/lib/organisation.server";
 import {
   combineHeaders,
   type PermissionString,
@@ -63,7 +65,7 @@ export async function requireUserWithRole(request: Request, name: string) {
   const userId = await requireUserId(request);
   const user = await prisma.user.findFirst({
     select: { id: true },
-    where: { id: userId, roles: { some: { name } } },
+    where: { id: userId, roles: { some: { name, scope: "platform" } } },
   });
   if (!user) {
     throw data(
@@ -90,6 +92,7 @@ export async function requireUserWithPermission(
       id: userId,
       roles: {
         some: {
+          scope: "platform",
           permissions: {
             some: {
               ...permissionData,
@@ -131,6 +134,9 @@ export async function login({
       userId: user.id,
     },
   });
+
+  await trackEvent({ type: "user.login", userId: user.id });
+
   return session;
 }
 
@@ -175,7 +181,9 @@ export async function signup({
           email: email.toLowerCase(),
           username: username.toLowerCase(),
           name,
-          roles: { connect: { name: "user" } },
+          roles: {
+            connect: { scope_name: { scope: "platform", name: "user" } },
+          },
           password: {
             create: {
               hash: hashedPassword,
@@ -184,8 +192,17 @@ export async function signup({
         },
       },
     },
-    select: { id: true, expirationDate: true },
+    select: { id: true, expirationDate: true, userId: true },
   });
+
+  await ensureUserHasOrganisation({
+    id: session.userId,
+    email: email.toLowerCase(),
+    username: username.toLowerCase(),
+    name,
+  });
+
+  await trackEvent({ type: "user.signup", userId: session.userId });
 
   return session;
 }
@@ -210,10 +227,17 @@ export async function signupWithConnection({
       email: email.toLowerCase(),
       username: username.toLowerCase(),
       name,
-      roles: { connect: { name: "user" } },
+      roles: { connect: { scope_name: { scope: "platform", name: "user" } } },
       connections: { create: { providerId, providerName } },
     },
     select: { id: true },
+  });
+
+  await ensureUserHasOrganisation({
+    id: user.id,
+    email: email.toLowerCase(),
+    username: username.toLowerCase(),
+    name,
   });
 
   if (imageUrl) {
@@ -241,7 +265,13 @@ export async function signupWithConnection({
       expirationDate: getSessionExpirationDate(),
       userId: user.id,
     },
-    select: { id: true, expirationDate: true },
+    select: { id: true, expirationDate: true, userId: true },
+  });
+
+  await trackEvent({
+    type: "user.signup",
+    userId: user.id,
+    metadata: { provider: providerName },
   });
 
   return session;

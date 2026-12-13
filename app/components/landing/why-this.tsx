@@ -1,5 +1,8 @@
+import { useTranslation } from "~/lib/i18n";
+
 function Whythis() {
-  return <div>Whythis</div>;
+  const { t } = useTranslation("marketing");
+  return <div>{t("marketing.whyThis.placeholder")}</div>;
 }
 
 export default Whythis;

@@ -53,7 +53,7 @@ function Footer({ children }: { children: React.ReactNode }) {
             {t("footer.contact")}
           </p>
           <Link className={buttonVariants({ variant: "link" })} to="/contact">
-            <span className="text-xl">Contact Us</span>
+            <span className="text-xl">{t("footer.contactUs")}</span>
           </Link>
         </div>
 

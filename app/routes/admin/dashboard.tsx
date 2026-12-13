@@ -26,6 +26,7 @@ import {
   type ActionFunctionArgs,
   data,
   Form,
+  Link,
   type LoaderFunctionArgs,
   redirect,
   useLoaderData,
@@ -50,10 +51,15 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { userIdContext } from "~/context";
+import {
+  getAppSettings,
+  setEventTrackingEnabled,
+  userIsSuperadmin,
+} from "~/lib/analytics.server";
 import { prisma } from "~/lib/db.server";
 import { cancelSubscription } from "~/lib/payment.server";
 import { redirectWithToast } from "~/lib/toast.server";
-import { useDoubleCheck } from "~/lib/utils";
+import { getReferrerRoute, useDoubleCheck } from "~/lib/utils";
 import { requireUserMiddleware } from "~/middleware.server";
 
 export const middleware = [requireUserMiddleware];
@@ -65,7 +71,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   // Verify admin privileges
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { roles: { select: { name: true } } },
+    select: {
+      roles: { where: { scope: "platform" }, select: { name: true } },
+    },
   });
 
   const isAdmin = user?.roles.some((role) => role.name === "admin");
@@ -78,9 +86,16 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const search = url.searchParams.get("search") || "";
   const status = url.searchParams.get("status") || "all";
   const plan = url.searchParams.get("plan") || "all";
-  const sort = url.searchParams.get("sort") || "createdAt";
-  const order = url.searchParams.get("order") || "desc";
-  const page = Number(url.searchParams.get("page")) || 1;
+  const rawSort = url.searchParams.get("sort") || "createdAt";
+  const sort =
+    rawSort === "username" ||
+    rawSort === "email" ||
+    rawSort === "active" ||
+    rawSort === "createdAt"
+      ? rawSort
+      : "createdAt";
+  const order = url.searchParams.get("order") === "asc" ? "asc" : "desc";
+  const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
   const limit = 5;
   const skip = (page - 1) * limit;
 
@@ -108,7 +123,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   };
 
   // Fetch users, total count, and available plans for the filter
-  const [users, total, plans] = await prisma.$transaction([
+  const [users, total, plans, settings, isSuperadmin] = await Promise.all([
     prisma.user.findMany({
       where,
       include: {
@@ -129,9 +144,22 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     }),
     prisma.user.count({ where }),
     prisma.plan.findMany({ select: { name: true } }),
+    getAppSettings(),
+    userIsSuperadmin(userId),
   ]);
 
-  return data({ users, total, page, limit, search, status, plan, plans });
+  return data({
+    users,
+    total,
+    page,
+    limit,
+    search,
+    status,
+    plan,
+    plans,
+    eventTrackingEnabled: settings.eventTrackingEnabled,
+    isSuperadmin,
+  });
 }
 
 export async function action({ request, context }: ActionFunctionArgs) {
@@ -141,18 +169,41 @@ export async function action({ request, context }: ActionFunctionArgs) {
   // Verify admin
   const adminUser = await prisma.user.findUnique({
     where: { id: userId },
-    select: { roles: { select: { name: true } } },
+    select: {
+      roles: { where: { scope: "platform" }, select: { name: true } },
+    },
   });
   const isAdmin = adminUser?.roles.some((role) => role.name === "admin");
   invariantResponse(isAdmin, "Unauthorized", { status: 401 });
 
   const formData = await request.formData();
   const intent = formData.get("intent");
+  const returnTo = getReferrerRoute(request, "/admin/dashboard");
+
+  if (intent === "toggle-event-tracking") {
+    const enabled = formData.get("enabled") === "true";
+    await setEventTrackingEnabled(enabled);
+    return redirectWithToast(returnTo, {
+      type: "success",
+      title: enabled ? "Event tracking enabled" : "Event tracking disabled",
+      description: enabled
+        ? "Product analytics events will be recorded."
+        : "trackEvent calls will no-op until re-enabled.",
+    });
+  }
+
   const targetUserId = formData.get("userId") as string;
 
   invariantResponse(targetUserId, "Unauthorized", { status: 401 });
 
   if (intent === "ban") {
+    if (targetUserId === userId) {
+      return redirectWithToast(returnTo, {
+        type: "error",
+        title: "Action blocked",
+        description: "You cannot ban your own account.",
+      });
+    }
     // 1. Set user as inactive
     await prisma.user.update({
       where: { id: targetUserId },
@@ -168,14 +219,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
       await cancelSubscription(subscription.id);
     }
 
-    return redirectWithToast(
-      request.headers.get("Referer") || "/admin/dashboard",
-      {
-        type: "success",
-        title: "User Banned",
-        description: "User has been deactivated and subscription cancelled.",
-      }
-    );
+    return redirectWithToast(returnTo, {
+      type: "success",
+      title: "User Banned",
+      description: "User has been deactivated and subscription cancelled.",
+    });
   }
 
   if (intent === "unban") {
@@ -184,17 +232,14 @@ export async function action({ request, context }: ActionFunctionArgs) {
       data: { active: true },
     });
 
-    return redirectWithToast(
-      request.headers.get("Referer") || "/admin/dashboard",
-      {
-        type: "success",
-        title: "User Unbanned",
-        description: "User has been reactivated.",
-      }
-    );
+    return redirectWithToast(returnTo, {
+      type: "success",
+      title: "User Unbanned",
+      description: "User has been reactivated.",
+    });
   }
 
-  return redirect(request.headers.get("Referer") || "/admin/dashboard");
+  return redirect(returnTo);
 }
 
 export type UserData = User & {
@@ -320,8 +365,17 @@ export const columns: ColumnDef<UserData>[] = [
 ];
 
 export default function AdminUsersRoute() {
-  const { users, total, page, limit, status, plan, plans } =
-    useLoaderData<typeof loader>();
+  const {
+    users,
+    total,
+    page,
+    limit,
+    status,
+    plan,
+    plans,
+    eventTrackingEnabled,
+    isSuperadmin,
+  } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const totalPages = Math.ceil(total / limit);
 
@@ -365,12 +419,43 @@ export default function AdminUsersRoute() {
 
   return (
     <div className="container mx-auto py-10">
-      <div className="mb-8">
-        <h1 className="font-bold text-3xl tracking-tight">User Management</h1>
-        <p className="mt-2 text-muted-foreground">
-          Overview of all registered users, their login methods, and
-          subscription status.
-        </p>
+      <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h1 className="font-bold text-3xl tracking-tight">User Management</h1>
+          <p className="mt-2 text-muted-foreground">
+            Overview of all registered users, their login methods, and
+            subscription status.
+          </p>
+        </div>
+        {isSuperadmin ? (
+          <Button asChild variant="outline">
+            <Link to="/superadmin/dashboard">Open Superadmin</Link>
+          </Button>
+        ) : null}
+      </div>
+
+      <div className="mb-6 flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="font-medium">Event tracking</p>
+          <p className="text-muted-foreground text-sm">
+            When disabled, product analytics events are not stored. Default is
+            on.
+          </p>
+        </div>
+        <Form className="flex items-center gap-3" method="POST">
+          <input name="intent" type="hidden" value="toggle-event-tracking" />
+          <input
+            name="enabled"
+            type="hidden"
+            value={eventTrackingEnabled ? "false" : "true"}
+          />
+          <span className="text-muted-foreground text-sm">
+            Currently {eventTrackingEnabled ? "enabled" : "disabled"}
+          </span>
+          <Button size="sm" type="submit" variant="outline">
+            {eventTrackingEnabled ? "Disable tracking" : "Enable tracking"}
+          </Button>
+        </Form>
       </div>
 
       <div className="mb-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">

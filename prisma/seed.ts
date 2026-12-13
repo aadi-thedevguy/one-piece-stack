@@ -4,6 +4,17 @@ import bcrypt from "bcryptjs";
 import { UniqueEnforcer } from "enforce-unique";
 import { CURRENCIES, INTERVALS, PLANS, PRICING_PLANS } from "~/constants/index";
 import { prisma } from "~/lib/db.server";
+import {
+  ORG_ROLE_ADMIN,
+  ORG_ROLE_MEMBER,
+  ORG_ROLE_OWNER,
+} from "~/lib/organisation";
+import {
+  createOrganisationWithOwner,
+  ensureOrganisationPermissions,
+  ensureOrganisationRolesForOrganisation,
+  ensureUserHasOrganisation,
+} from "~/lib/organisation.server";
 import { getOrCreateCustomer, getOrCreateProduct } from "~/lib/payment.server";
 
 const uniqueUsernameEnforcer = new UniqueEnforcer();
@@ -137,20 +148,24 @@ async function seed() {
   }
 
   console.time("🧹 Cleaning up the database...");
-  await Promise.all([
-    prisma.user.deleteMany(),
-    prisma.role.deleteMany(),
-    prisma.permission.deleteMany(),
-    prisma.note.deleteMany(),
-    prisma.connection.deleteMany(),
-    prisma.verification.deleteMany(),
-    prisma.session.deleteMany(),
-    prisma.password.deleteMany(),
-    prisma.userImage.deleteMany(),
-    prisma.plan.deleteMany(),
-    prisma.price.deleteMany(),
-    prisma.subscription.deleteMany(),
-  ]);
+  // Ordered deletes: children before parents.
+  await prisma.organisationInvite.deleteMany();
+  await prisma.organisationMember.deleteMany();
+  await prisma.organisation.deleteMany();
+  await prisma.subscription.deleteMany();
+  await prisma.event.deleteMany();
+  await prisma.appSettings.deleteMany();
+  await prisma.session.deleteMany();
+  await prisma.connection.deleteMany();
+  await prisma.verification.deleteMany();
+  await prisma.password.deleteMany();
+  await prisma.userImage.deleteMany();
+  await prisma.note.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.price.deleteMany();
+  await prisma.plan.deleteMany();
+  await prisma.role.deleteMany();
+  await prisma.permission.deleteMany();
   console.timeEnd("🧹 Cleaned up the database...");
 
   console.time("🔑 Creating permissions...");
@@ -189,21 +204,47 @@ async function seed() {
       },
     },
   });
+  await prisma.role.create({
+    data: {
+      name: "superadmin",
+      description:
+        "Platform analytics access. Admins listed in SUPERADMIN_EMAILS are also allowed.",
+      permissions: {
+        connect: await prisma.permission.findMany({
+          select: { id: true },
+          where: { access: "any" },
+        }),
+      },
+    },
+  });
+  await ensureOrganisationPermissions();
   console.timeEnd("👑 Created roles...");
 
-  console.time("🐨 Creating admin user...");
+  console.time("⚙️ Creating app settings...");
+  await prisma.appSettings.create({
+    data: { id: "app", eventTrackingEnabled: true },
+  });
+  console.timeEnd("⚙️ Created app settings");
+
+  console.time("🐨 Creating admin + superadmin user...");
   let adminUser = await prisma.user.create({
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true, name: true, username: true },
     data: {
       email: "thedevguy99@gmail.com",
       username: "thedevguy",
       name: "Aditya",
       active: true,
       password: { create: createPassword("password") },
-      roles: { connect: [{ name: "admin" }, { name: "user" }] },
+      roles: {
+        connect: [
+          { scope_name: { scope: "platform", name: "admin" } },
+          { scope_name: { scope: "platform", name: "superadmin" } },
+          { scope_name: { scope: "platform", name: "user" } },
+        ],
+      },
     },
   });
-  console.timeEnd("🐨 Created admin user");
+  console.timeEnd("🐨 Created admin + superadmin user");
 
   const { starterPriceId, starterPlanDbId, starterPriceDbId } =
     await createPlansAndPrices();
@@ -220,6 +261,7 @@ async function seed() {
     adminUser = await prisma.user.update({
       where: { id: adminUser.id },
       data: { customerId: customer.customer_id },
+      select: { id: true, email: true, name: true, username: true },
     });
     console.timeEnd("✨ Created admin subscription...");
   }
@@ -228,18 +270,25 @@ async function seed() {
 
   const plan = await prisma.plan.findFirst();
   const price = await prisma.price.findFirst({ where: { planId: plan?.id } });
+  const createdUsers: Array<{
+    id: string;
+    email: string;
+    username: string;
+    name: string | null;
+  }> = [];
 
   for (let i = 0; i < 10; i++) {
     const userData = createUser();
     const user = await prisma.user.create({
-      select: { id: true },
+      select: { id: true, email: true, username: true, name: true },
       data: {
         ...userData,
         password: { create: createPassword(userData.username) },
         active: i % 2 === 0,
-        roles: { connect: { name: "user" } },
+        roles: { connect: { scope_name: { scope: "platform", name: "user" } } },
       },
     });
+    createdUsers.push(user);
 
     if (i % 2 === 0 && plan && price) {
       await prisma.subscription.create({
@@ -256,6 +305,45 @@ async function seed() {
     }
   }
   console.timeEnd("✅ Created 10 users.");
+
+  console.time("🏢 Creating organisations for every user...");
+  // Demo shared workspace — admin is owner; a few seeded users join as members.
+  const demoOrganisation = await createOrganisationWithOwner({
+    name: "One Piece Demo Org",
+    slug: "one-piece-demo",
+    supportEmail: "support@example.com",
+    ownerUserId: adminUser.id,
+    maxSeats: null,
+    setAsPrimary: true,
+  });
+
+  const { ownerRole, adminRole, memberRole } =
+    await ensureOrganisationRolesForOrganisation(demoOrganisation.id);
+
+  for (const [index, member] of createdUsers.slice(0, 3).entries()) {
+    const roleId =
+      index === 0 ? adminRole.id : index === 1 ? adminRole.id : memberRole.id;
+    await prisma.organisationMember.create({
+      data: {
+        organisationId: demoOrganisation.id,
+        userId: member.id,
+        roleId,
+      },
+    });
+  }
+
+  // Every remaining user (and demo joiners) also get a personal primary workspace.
+  for (const user of createdUsers) {
+    await ensureUserHasOrganisation(user);
+  }
+
+  // Admin already has demo as primary via createOrganisationWithOwner.
+  await ensureUserHasOrganisation(adminUser);
+
+  console.log(
+    `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with tenant roles ${ORG_ROLE_OWNER}/${ORG_ROLE_ADMIN}/${ORG_ROLE_MEMBER} (owner role id ${ownerRole.id.slice(0, 6)}…)`
+  );
+  console.timeEnd("🏢 Creating organisations for every user...");
 
   console.timeEnd("🌱 Database has been seeded");
 }

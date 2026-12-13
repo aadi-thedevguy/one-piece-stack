@@ -4,6 +4,7 @@ export const sharedFr = {
   "nav.home": "Accueil",
   "nav.pricing": "Tarifs",
   "nav.login": "Connexion",
+  "nav.contact": "Contact",
   "nav.language": "Langue",
   "common.profile": "Profil",
   "common.logout": "Déconnexion",
@@ -11,6 +12,7 @@ export const sharedFr = {
   "footer.legal": "Mentions légales",
   "footer.socials": "Réseaux",
   "footer.contact": "Contact",
+  "footer.contactUs": "Nous contacter",
   "footer.rights": "Tous droits réservés",
   "footer.home": "Accueil",
   "footer.pricing": "Tarifs",
@@ -18,9 +20,9 @@ export const sharedFr = {
   "footer.tos": "Conditions d'utilisation",
   "footer.privacy": "Politique de confidentialité",
   "locale.en": "English",
-  "locale.de": "Deutsch",
-  "locale.es": "Español",
+  "locale.hi": "हिन्दी",
   "locale.fr": "Français",
+  "locale.es": "Español",
 } satisfies Record<keyof typeof sharedEn, string>;
 
 export default sharedFr;

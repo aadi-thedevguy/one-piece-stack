@@ -55,3 +55,10 @@ export function ContactEmail({ name, email, issue }: ContactEmailProps) {
     </E.Html>
   );
 }
+
+export default ContactEmail;
+ContactEmail.PreviewProps = {
+  email: "luffy@example.com",
+  issue: "Having trouble inviting a teammate to my organisation workspace.",
+  name: "Monkey D. Luffy",
+} satisfies ContactEmailProps;
