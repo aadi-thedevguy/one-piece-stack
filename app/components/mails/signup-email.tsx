@@ -16,7 +16,7 @@ interface EmailTemplateProps {
 }
 
 export const SignupEmail = ({ onboardingUrl, otp }: EmailTemplateProps) => (
-  <E.Html>
+  <E.Html dir="ltr" lang="en">
     <E.Head />
     <E.Preview>Welcome to One Piece App</E.Preview>
     <E.Body style={main}>

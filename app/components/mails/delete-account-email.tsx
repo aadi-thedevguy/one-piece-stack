@@ -15,7 +15,7 @@ interface Props {
 }
 
 export const DeleteAccountEmail = ({ username, href }: Props) => (
-  <E.Html>
+  <E.Html dir="ltr" lang="en">
     <E.Head />
     <E.Preview>One Piece App - delete your account</E.Preview>
     <E.Body style={main}>

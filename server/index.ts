@@ -57,22 +57,13 @@ export default createHonoServer({
       })
     );
 
-    server.on(
-      ["GET", "PUT", "POST"],
-      "/api/inngest",
-      serve({
-        client: inngest,
-        functions,
-      })
-    );
-
     server.use(compress());
 
     if (!ALLOW_INDEXING) {
       server.use(
         createMiddleware(async (c, next) => {
-          c.set("X-Robots-Tag", "noindex, nofollow");
           await next();
+          c.header("X-Robots-Tag", "noindex, nofollow");
         })
       );
     }

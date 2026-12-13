@@ -41,7 +41,20 @@ export async function action({ request }: ActionFunctionArgs) {
     return data({ message: "Method not allowed" }, { status: 405 });
   }
 
-  const event = await getDodoEvent(request);
+  if (!dodoWebhookSecret) {
+    return data(
+      { message: "Dodo Payments webhook secret not configured" },
+      { status: 500 }
+    );
+  }
+
+  let event: WebhookPayload;
+  try {
+    event = await getDodoEvent(request);
+  } catch (err: unknown) {
+    console.error("Webhook signature verification failed:", err);
+    return data({ message: "Invalid webhook signature" }, { status: 401 });
+  }
 
   try {
     switch (event.type) {
@@ -165,7 +178,10 @@ export async function action({ request }: ActionFunctionArgs) {
 
         const dbSubscription = await prisma.subscription.findUnique({
           where: { id: subscriptionId },
-          include: { user: { select: { email: true, name: true } } },
+          include: {
+            user: { select: { email: true, name: true } },
+            plan: { select: { name: true } },
+          },
         });
 
         if (dbSubscription?.user) {
@@ -183,6 +199,7 @@ export async function action({ request }: ActionFunctionArgs) {
             react: (
               <SubscriptionEmail
                 action="cancelled"
+                planName={dbSubscription.plan.name}
                 userFirstName={dbSubscription.user.name ?? "there"}
               />
             ),
@@ -199,7 +216,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return data({ message: "Success" });
       }
       default:
-        console.log("Unhandled event type: $event.type");
+        console.log(`Unhandled event type: ${event.type}`);
         return data({ message: "Unhandled event type" });
     }
   } catch (err: unknown) {

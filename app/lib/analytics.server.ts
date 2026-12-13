@@ -67,7 +67,7 @@ export async function userIsSuperadmin(userId: string) {
     where: { id: userId },
     select: {
       email: true,
-      roles: { select: { name: true } },
+      roles: { where: { scope: "platform" }, select: { name: true } },
     },
   });
 

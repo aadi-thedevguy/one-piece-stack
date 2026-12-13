@@ -119,6 +119,7 @@ export async function loader({ request }: Route.LoaderArgs) {
               username: true,
               image: { select: { objectKey: true } },
               roles: {
+                where: { scope: "platform" },
                 select: {
                   name: true,
                   permissions: {
