@@ -98,3 +98,8 @@ export const UpdateOrganisationSchema = z.object({
     .min(2, { message: "Name is too short" })
     .max(80, { message: "Name is too long" }),
 });
+
+export const DeleteMemberDataSchema = z.object({
+  intent: z.literal("delete-member-data"),
+  memberId: z.string().min(1),
+});

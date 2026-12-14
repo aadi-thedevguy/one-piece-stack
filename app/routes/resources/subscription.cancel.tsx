@@ -17,25 +17,30 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const returnTo = getReferrerRoute(request);
 
-  let cancelledBy = "user";
-  if (targetUserId !== userId) {
-    const isSuperadmin = await userIsSuperadmin(userId);
-    if (isSuperadmin) {
-      cancelledBy = "superadmin";
-    } else {
-      const ownedOrg = await getOwnedOrganisationForUser(userId);
-      const targetMember = ownedOrg
-        ? await prisma.organisationMember.findUnique({
-            where: { userId: targetUserId },
-            select: { organisationId: true },
-          })
-        : null;
-      const canManageMember =
-        Boolean(ownedOrg) &&
-        targetMember?.organisationId === ownedOrg?.organisation.id;
-      invariantResponse(canManageMember, "Forbidden", { status: 403 });
-      cancelledBy = "owner";
-    }
+  const [isSuperadmin, ownedOrg] = await Promise.all([
+    userIsSuperadmin(userId),
+    getOwnedOrganisationForUser(userId),
+  ]);
+
+  invariantResponse(
+    isSuperadmin || Boolean(ownedOrg),
+    "Only an organisation Owner or admin can cancel a subscription.",
+    { status: 403 }
+  );
+
+  let cancelledBy = isSuperadmin ? "superadmin" : "owner";
+  if (targetUserId !== userId && !isSuperadmin) {
+    const targetMember = ownedOrg
+      ? await prisma.organisationMember.findUnique({
+          where: { userId: targetUserId },
+          select: { organisationId: true },
+        })
+      : null;
+    const canManageMember =
+      Boolean(ownedOrg) &&
+      targetMember?.organisationId === ownedOrg?.organisation.id;
+    invariantResponse(canManageMember, "Forbidden", { status: 403 });
+    cancelledBy = "owner";
   }
 
   const subscription = await prisma.subscription.findUnique({

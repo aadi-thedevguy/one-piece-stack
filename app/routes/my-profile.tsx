@@ -73,8 +73,6 @@ export default function ProfileRoute() {
   const orgSlug = user.organisationMemberships[0]?.organisation.slug ?? null;
   const isSuperadmin = data.isSuperadmin;
   const isAdmin = isOrgOwner || isSuperadmin;
-  const fetcher = useFetcher();
-  const dc = useDoubleCheck();
 
   return (
     <div className="container mt-36 mb-48 flex flex-col items-center justify-center">
@@ -163,70 +161,119 @@ export default function ProfileRoute() {
             </Link>
           </div>
 
-          <div className="mt-8 w-full max-w-md space-y-4">
-            <div className="flex items-center justify-between rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-              <div className="flex items-center gap-4">
-                {data.subscription ? (
-                  <div className="grid gap-1 text-left">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-lg">
-                        {data.subscription.plan.name}
-                      </h3>
-                      <span className="rounded-full bg-primary/10 px-2 py-1 text-primary text-xs">
-                        {data.subscription.status}
-                      </span>
-                    </div>
-                    <p className="text-muted-foreground text-sm">
-                      {data.subscription.plan.description}
-                    </p>
-                    <p className="text-muted-foreground text-sm">
-                      {data.subscription.cancelAtPeriodEnd
-                        ? `Cancels on ${new Date(data.subscription.currentPeriodEnd).toLocaleDateString()}`
-                        : `Renews on ${new Date(data.subscription.currentPeriodEnd).toLocaleDateString()}`}
-                    </p>
-                    <p className="text-muted-foreground text-sm">
-                      {(data.subscription.price.amount / 100).toLocaleString(
-                        "en-US",
-                        {
-                          style: "currency",
-                          currency: data.subscription.price.currency,
-                        }
-                      )}{" "}
-                      / {data.subscription.price.interval}
-                    </p>
-                  </div>
-                ) : (
-                  <FreePlanStatus billingState={data.billingState} />
-                )}
-              </div>
-              <div className="ml-4 flex flex-col gap-2 sm:flex-row">
-                <Link
-                  className={buttonVariants({ size: "sm" })}
-                  to={`/plans?redirectTo=users/${user.username}`}
-                >
-                  {data.subscription ? "Manage" : "Upgrade"}
-                </Link>
-                {data.subscription?.status === "active" && (
-                  <fetcher.Form
-                    action="/resources/subscription/cancel"
-                    method="POST"
-                  >
-                    <AuthenticityTokenInput />
-                    <input name="userId" type="hidden" value={user.id} />
-                    <Button
-                      size="sm"
-                      variant={dc.doubleCheck ? "destructive" : "secondary"}
-                      {...dc.getButtonProps({ type: "submit" })}
-                    >
-                      {dc.doubleCheck ? "Are you sure?" : "Cancel"}
-                      <XCircle className="ml-1 h-4 w-4" />
-                    </Button>
-                  </fetcher.Form>
-                )}
-              </div>
-            </div>
-          </div>
+          <ProfileSubscriptionCard
+            billingState={data.billingState}
+            fallbackSubscription={data.subscription}
+            isAdmin={isAdmin}
+            userId={user.id}
+            username={user.username}
+          />
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ProfileSubscriptionCard({
+  billingState,
+  fallbackSubscription,
+  isAdmin,
+  userId,
+  username,
+}: {
+  billingState: Route.ComponentProps["loaderData"]["billingState"];
+  fallbackSubscription: Route.ComponentProps["loaderData"]["subscription"];
+  isAdmin: boolean;
+  userId: string;
+  username: string;
+}) {
+  const fetcher = useFetcher();
+  const dc = useDoubleCheck();
+  const activeSubscription = billingState
+    ? billingState.subscription
+    : fallbackSubscription
+      ? {
+          planName: fallbackSubscription.plan.name,
+          planDescription: fallbackSubscription.plan.description,
+          status: fallbackSubscription.status,
+          currentPeriodEnd: fallbackSubscription.currentPeriodEnd,
+          cancelAtPeriodEnd: fallbackSubscription.cancelAtPeriodEnd,
+          priceAmount: fallbackSubscription.price.amount,
+          priceCurrency: fallbackSubscription.price.currency,
+          priceInterval: fallbackSubscription.price.interval,
+        }
+      : null;
+  const cancelTargetUserId = billingState?.ownerUserId ?? userId;
+
+  return (
+    <div className="mt-8 w-full max-w-md space-y-4">
+      <div className="flex items-center justify-between rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
+        <div className="flex items-center gap-4">
+          {activeSubscription ? (
+            <div className="grid gap-1 text-left">
+              <div className="flex items-center gap-2">
+                <h3 className="font-semibold text-lg">
+                  {activeSubscription.planName}
+                </h3>
+                <span className="rounded-full bg-primary/10 px-2 py-1 text-primary text-xs">
+                  {activeSubscription.status}
+                </span>
+              </div>
+              <p className="text-muted-foreground text-sm">
+                {activeSubscription.planDescription}
+              </p>
+              <p className="text-muted-foreground text-sm">
+                {activeSubscription.cancelAtPeriodEnd
+                  ? `Cancels on ${new Date(activeSubscription.currentPeriodEnd).toLocaleDateString()}`
+                  : `Renews on ${new Date(activeSubscription.currentPeriodEnd).toLocaleDateString()}`}
+              </p>
+              <p className="text-muted-foreground text-sm">
+                {(activeSubscription.priceAmount / 100).toLocaleString(
+                  "en-US",
+                  {
+                    style: "currency",
+                    currency: activeSubscription.priceCurrency,
+                  }
+                )}{" "}
+                / {activeSubscription.priceInterval}
+              </p>
+              {billingState ? (
+                <p className="text-muted-foreground text-xs">
+                  Max seats: {billingState.maxSeats}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <FreePlanStatus billingState={billingState} />
+          )}
+        </div>
+        {isAdmin ? (
+          <div className="ml-4 flex flex-col gap-2 sm:flex-row">
+            <Link
+              className={buttonVariants({ size: "sm" })}
+              to={`/plans?redirectTo=users/${username}`}
+            >
+              {activeSubscription ? "Manage" : "Upgrade"}
+            </Link>
+            {activeSubscription?.status === "active" && (
+              <fetcher.Form
+                action="/resources/subscription/cancel"
+                method="POST"
+              >
+                <AuthenticityTokenInput />
+                <input name="userId" type="hidden" value={cancelTargetUserId} />
+                <Button
+                  size="sm"
+                  variant={dc.doubleCheck ? "destructive" : "secondary"}
+                  {...dc.getButtonProps({ type: "submit" })}
+                >
+                  {dc.doubleCheck ? "Are you sure?" : "Cancel"}
+                  <XCircle className="ml-1 h-4 w-4" />
+                </Button>
+              </fetcher.Form>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -254,6 +301,11 @@ function FreePlanStatus({
           Includes a 15-day trial by default
         </p>
       )}
+      {billingState ? (
+        <p className="mt-1 text-muted-foreground text-xs">
+          Max seats: {billingState.maxSeats}
+        </p>
+      ) : null}
     </div>
   );
 }

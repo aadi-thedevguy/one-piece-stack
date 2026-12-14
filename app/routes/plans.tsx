@@ -13,6 +13,7 @@ import { Button, buttonVariants } from "~/components/ui/button";
 import { Label } from "~/components/ui/label";
 import { Switch } from "~/components/ui/switch";
 import { CURRENCIES, INTERVALS, type Interval, PLANS } from "~/constants/index";
+import { userIsSuperadmin } from "~/lib/analytics.server";
 import { getUserId } from "~/lib/auth/auth.server";
 import { getOrganisationBillingStateForUser } from "~/lib/billing.server";
 import { validateCSRF } from "~/lib/csrf.server";
@@ -37,21 +38,24 @@ export async function action({ request }: ActionFunctionArgs) {
   const planSlug = formData.get("planId") as string;
   const interval = formData.get("interval") as string;
 
-  const user = await prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: {
-      email: true,
-      name: true,
-      id: true,
-      organisationMemberships: {
-        take: 1,
-        select: { role: { select: { name: true } } },
+  const [user, isSuperadmin] = await Promise.all([
+    prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        email: true,
+        name: true,
+        id: true,
+        organisationMemberships: {
+          take: 1,
+          select: { role: { select: { name: true } } },
+        },
       },
-    },
-  });
+    }),
+    userIsSuperadmin(userId),
+  ]);
 
   const membership = user.organisationMemberships[0];
-  if (membership && membership.role.name !== ORG_ROLE_OWNER) {
+  if (!isSuperadmin && membership?.role.name !== ORG_ROLE_OWNER) {
     return redirectWithToast("/plans", {
       type: "error",
       title: "Owner required",
@@ -132,13 +136,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return data({
       user: null,
       billingState: null,
-      isOrgOwner: true,
+      canManageBilling: false,
       trialExpiredParam,
       defaultCurrency,
       plans,
     });
   }
-  const [user, billingState] = await Promise.all([
+  const [user, billingState, isSuperadmin] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
@@ -155,15 +159,16 @@ export async function loader({ request }: LoaderFunctionArgs) {
       },
     }),
     getOrganisationBillingStateForUser(userId),
+    userIsSuperadmin(userId),
   ]);
 
   const roleName = user.organisationMemberships[0]?.role.name ?? null;
-  const isOrgOwner = roleName === null || roleName === ORG_ROLE_OWNER;
+  const canManageBilling = isSuperadmin || roleName === ORG_ROLE_OWNER;
 
   return data({
     user,
     billingState,
-    isOrgOwner,
+    canManageBilling,
     trialExpiredParam,
     defaultCurrency,
     plans,
@@ -174,13 +179,21 @@ export default function Plans() {
   const {
     user,
     billingState,
-    isOrgOwner,
+    canManageBilling,
     trialExpiredParam,
     defaultCurrency,
     plans,
   } = useLoaderData<typeof loader>();
+  const activeSubscription = billingState
+    ? billingState.subscription
+    : user?.subscription
+      ? {
+          planId: user.subscription.planId,
+          interval: user.subscription.interval,
+        }
+      : null;
   const [planInterval, setPlanInterval] = useState<Interval | string>(
-    user?.subscription?.interval || INTERVALS.MONTH
+    activeSubscription?.interval || INTERVALS.MONTH
   );
 
   return (
@@ -192,7 +205,7 @@ export default function Plans() {
               Your organisation&apos;s 15-day free trial has expired.
             </p>
             <p className="mt-1 text-muted-foreground">
-              {isOrgOwner
+              {canManageBilling
                 ? "Choose Starter (10 seats) or Premium (20 seats) below to restore access for you and your team."
                 : "Ask your organisation's Owner to subscribe to a paid plan to restore workspace access."}
             </p>
@@ -207,6 +220,13 @@ export default function Plans() {
               {billingState.daysRemaining === 1 ? "" : "s"} remaining ·{" "}
               {billingState.maxSeats} seats).
             </p>
+          </div>
+        )}
+
+        {user && !canManageBilling && !billingState?.isExpired && (
+          <div className="mx-auto mb-8 max-w-2xl rounded-lg border border-border bg-muted/40 p-4 text-center text-muted-foreground text-sm">
+            Only your organisation&apos;s Owner can subscribe to or upgrade a
+            plan.
           </div>
         )}
 
@@ -237,12 +257,12 @@ export default function Plans() {
         <div className="flex flex-wrap justify-center gap-6 space-y-8 lg:space-y-0">
           {plans.map((plan) => (
             <PlanCard
+              activeSubscription={activeSubscription}
+              canManageBilling={canManageBilling}
               defaultCurrency={defaultCurrency}
-              isOrgOwner={isOrgOwner}
               key={plan.planID}
               plan={plan}
               planInterval={planInterval}
-              subscription={user?.subscription ?? null}
               userSignedIn={Boolean(user)}
             />
           ))}
@@ -258,7 +278,7 @@ function PlanCardAction({
   planInterval,
   isActive,
   userSignedIn,
-  isOrgOwner,
+  canManageBilling,
   currentSubscriptionPlanId,
 }: {
   planId: string;
@@ -266,7 +286,7 @@ function PlanCardAction({
   planInterval: Interval | string;
   isActive: boolean;
   userSignedIn: boolean;
-  isOrgOwner: boolean;
+  canManageBilling: boolean;
   currentSubscriptionPlanId: string | null;
 }) {
   if (!userSignedIn) {
@@ -277,18 +297,21 @@ function PlanCardAction({
     );
   }
   if (isActive) {
+    if (!canManageBilling) {
+      return (
+        <div className="w-full rounded-md border border-green-500/30 bg-green-500/10 py-2 font-medium text-green-700 text-sm dark:text-green-400">
+          Current Plan
+        </div>
+      );
+    }
     return (
       <Button className="w-full" disabled type="button">
         Current Plan
       </Button>
     );
   }
-  if (!isOrgOwner) {
-    return (
-      <Button className="w-full" disabled type="button" variant="outline">
-        Owner Upgrade Required
-      </Button>
-    );
+  if (!canManageBilling) {
+    return null;
   }
   return (
     <CheckoutButton
@@ -305,25 +328,24 @@ function PlanCard({
   plan,
   planInterval,
   defaultCurrency,
-  subscription,
+  activeSubscription,
   userSignedIn,
-  isOrgOwner,
+  canManageBilling,
 }: {
   plan: Route.ComponentProps["loaderData"]["plans"][number];
   planInterval: Interval | string;
   defaultCurrency: string;
-  subscription:
-    | NonNullable<Route.ComponentProps["loaderData"]["user"]>["subscription"]
-    | null;
+  activeSubscription: { planId: string; interval: string } | null;
   userSignedIn: boolean;
-  isOrgOwner: boolean;
+  canManageBilling: boolean;
 }) {
   const price = plan.prices.find(
     (p) => p.interval === planInterval && p.currency === defaultCurrency
   );
   const priceAmount = price ? price.amount / 100 : 0;
   const isActive =
-    subscription?.planId === plan.id && subscription?.interval === planInterval;
+    activeSubscription?.planId === plan.id &&
+    activeSubscription?.interval === planInterval;
   const intervalLabel = planInterval === INTERVALS.MONTH ? "/mo" : "/yr";
 
   return (
@@ -368,9 +390,9 @@ function PlanCard({
         ))}
       </ul>
       <PlanCardAction
-        currentSubscriptionPlanId={subscription?.planId ?? null}
+        canManageBilling={canManageBilling}
+        currentSubscriptionPlanId={activeSubscription?.planId ?? null}
         isActive={isActive}
-        isOrgOwner={isOrgOwner}
         planId={plan.planID}
         planInterval={planInterval}
         planName={plan.name}

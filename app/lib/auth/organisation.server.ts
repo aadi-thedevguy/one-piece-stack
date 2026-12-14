@@ -287,5 +287,29 @@ export async function requireNotePermission(
     );
   }
 
+  if (!isOwn) {
+    const sameOrganisation = perms.organisationId
+      ? await prisma.organisationMember.findUnique({
+          where: {
+            userId_organisationId: {
+              userId: noteOwnerId,
+              organisationId: perms.organisationId,
+            },
+          },
+          select: { id: true },
+        })
+      : null;
+
+    if (!sameOrganisation) {
+      throw data(
+        {
+          error: "Unauthorized",
+          message: "Unauthorized: note belongs to another organisation",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   return perms;
 }

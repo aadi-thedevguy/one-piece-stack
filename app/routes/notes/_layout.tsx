@@ -24,37 +24,91 @@ export async function loader({ context }: Route.LoaderArgs) {
 
   const timings = makeTimings("notes-layoutLoader");
 
-  const owner = await cachified({
-    key: `user-notes:${userId}`,
-    cache,
-    timings,
-    getFreshValue: () => {
-      console.log(
-        `[CACHE MISS] Fetching fresh notes list for user ${userId} from DB`
-      );
-      return prisma.user.findFirst({
-        select: {
-          id: true,
-          name: true,
-          username: true,
-          image: { select: { objectKey: true } },
-          notes: { select: { id: true, title: true } },
-          roles: { select: { name: true } },
-        },
-        where: { id: userId },
-      });
-    },
-    ttl: 1000 * 60 * 5, // 5 minutes
-    staleWhileRevalidate: 1000 * 60 * 5, // 5 minutes stale
-  });
+  const [owner, notePermissions] = await Promise.all([
+    cachified({
+      key: `user-notes:${userId}`,
+      cache,
+      timings,
+      getFreshValue: () => {
+        console.log(
+          `[CACHE MISS] Fetching fresh user profile for notes ${userId} from DB`
+        );
+        return prisma.user.findFirst({
+          select: {
+            id: true,
+            name: true,
+            username: true,
+            image: { select: { objectKey: true } },
+            roles: { select: { name: true } },
+          },
+          where: { id: userId },
+        });
+      },
+      ttl: 1000 * 60 * 5, // 5 minutes
+      staleWhileRevalidate: 1000 * 60 * 5, // 5 minutes stale
+    }),
+    getUserNotePermissions(userId),
+  ]);
 
   invariantResponse(owner, "Owner not found", { status: 404 });
 
-  const notePermissions = await getUserNotePermissions(userId);
+  let notes: Array<{
+    id: string;
+    title: string;
+    ownerId: string;
+    owner: { id: string; name: string | null; username: string };
+  }> = [];
+
+  if (notePermissions.isSuperadmin) {
+    notes = await prisma.note.findMany({
+      select: {
+        id: true,
+        title: true,
+        ownerId: true,
+        owner: { select: { id: true, name: true, username: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+  } else if (notePermissions.canReadAny && notePermissions.organisationId) {
+    notes = await prisma.note.findMany({
+      where: {
+        owner: {
+          organisationMemberships: {
+            some: { organisationId: notePermissions.organisationId },
+          },
+        },
+      },
+      select: {
+        id: true,
+        title: true,
+        ownerId: true,
+        owner: { select: { id: true, name: true, username: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+  } else if (notePermissions.canReadOwn || notePermissions.canReadAny) {
+    notes = await prisma.note.findMany({
+      where: { ownerId: userId },
+      select: {
+        id: true,
+        title: true,
+        ownerId: true,
+        owner: { select: { id: true, name: true, username: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
   const isAdmin = owner.roles.some(({ name }) => name === "superadmin");
 
   return data(
-    { owner, isAdmin, canCreateNote: notePermissions.canCreate },
+    {
+      owner,
+      notes,
+      isAdmin,
+      canCreateNote: notePermissions.canCreate,
+      canReadAny: notePermissions.canReadAny,
+    },
     { headers: { "Server-Timing": timings.toString() } }
   );
 }
@@ -92,7 +146,9 @@ export default function NotesRoute({ loaderData }: Route.ComponentProps) {
                 />
               )}
               <h1 className="text-center font-bold text-base md:text-lg lg:text-left lg:text-2xl">
-                {ownerDisplayName}'s Notes
+                {loaderData.canReadAny
+                  ? "Organisation Notes"
+                  : `${ownerDisplayName}'s Notes`}
               </h1>
             </Link>
             <ul className="overflow-y-auto overflow-x-hidden pb-12">
@@ -109,17 +165,26 @@ export default function NotesRoute({ loaderData }: Route.ComponentProps) {
                   </NavLink>
                 </li>
               ) : null}
-              {loaderData.owner.notes.map((note) => (
+              {loaderData.notes.map((note) => (
                 <li className="p-1 pr-0" key={note.id}>
                   <NavLink
                     className={({ isActive }) =>
-                      cn(navLinkDefaultClassName, isActive && "bg-accent")
+                      cn(
+                        navLinkDefaultClassName,
+                        "flex-col items-start gap-0.5",
+                        isActive && "bg-accent"
+                      )
                     }
                     prefetch="intent"
                     preventScrollReset
                     to={note.id}
                   >
-                    {note.title}
+                    <span className="line-clamp-1 w-full">{note.title}</span>
+                    {note.ownerId === loaderData.owner.id ? null : (
+                      <span className="text-muted-foreground text-xs">
+                        by {note.owner.name ?? note.owner.username}
+                      </span>
+                    )}
                   </NavLink>
                 </li>
               ))}

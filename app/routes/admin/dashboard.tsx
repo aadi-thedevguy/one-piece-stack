@@ -18,7 +18,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  XCircle,
 } from "lucide-react";
 import type { Prisma, User } from "prisma/generated/client";
 import { useEffect, useState } from "react";
@@ -59,7 +58,7 @@ import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { cancelSubscription } from "~/lib/payment.server";
 import { redirectWithToast } from "~/lib/toast.server";
-import { getReferrerRoute, useDoubleCheck } from "~/lib/utils";
+import { getReferrerRoute } from "~/lib/utils";
 import {
   requireActivePlanMiddleware,
   requireUserMiddleware,
@@ -214,7 +213,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
     });
 
     if (subscription && subscription.status === "active") {
-      await cancelSubscription(subscription.id);
+      try {
+        await cancelSubscription(subscription.id);
+      } catch {
+        // Ignore remote billing error when deactivating a member.
+      }
     }
 
     await trackEvent({
@@ -666,31 +669,10 @@ function UserActions({
   user: {
     id: string;
     active: boolean;
-    subscription: { status: string; plan: { name: string } } | null;
   };
 }) {
-  const dcCancel = useDoubleCheck();
-
   return (
     <div className="flex gap-2">
-      {user.subscription?.status === "active" && (
-        <Form action="/resources/subscription/cancel" method="POST">
-          <AuthenticityTokenInput />
-          <input name="userId" type="hidden" value={user.id} />
-          <Button
-            size="icon"
-            type="submit"
-            variant={dcCancel.doubleCheck ? "destructive" : "outline"}
-            {...dcCancel.getButtonProps({
-              title: dcCancel.doubleCheck
-                ? "Are you sure?"
-                : "Cancel Subscription",
-            })}
-          >
-            <XCircle className="h-4 w-4" />
-          </Button>
-        </Form>
-      )}
       {user.active && (
         <Form method="POST">
           <AuthenticityTokenInput />

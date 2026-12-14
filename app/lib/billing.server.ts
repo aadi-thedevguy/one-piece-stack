@@ -8,6 +8,19 @@ export function getDefaultTrialEndDate(from: Date = new Date()) {
   return new Date(from.getTime() + FREE_TRIAL_DAYS * DAY_IN_MS);
 }
 
+export interface OrganisationSubscriptionDetails {
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: Date;
+  interval: string;
+  planDescription: string | null;
+  planId: string;
+  planName: string;
+  priceAmount: number;
+  priceCurrency: string;
+  priceInterval: string;
+  status: string;
+}
+
 export interface OrganisationBillingState {
   daysRemaining: number | null;
   hasAccess: boolean;
@@ -21,6 +34,7 @@ export interface OrganisationBillingState {
   ownerUserId: string | null;
   planName: string;
   status: "active" | "trial" | "expired";
+  subscription: OrganisationSubscriptionDetails | null;
   trialEndsAt: Date;
 }
 
@@ -46,11 +60,22 @@ export async function getOrganisationBillingStateByOrgId(
               subscription: {
                 select: {
                   status: true,
+                  interval: true,
+                  cancelAtPeriodEnd: true,
                   currentPeriodEnd: true,
+                  planId: true,
                   plan: {
                     select: {
                       name: true,
+                      description: true,
                       maxSeats: true,
+                    },
+                  },
+                  price: {
+                    select: {
+                      amount: true,
+                      currency: true,
+                      interval: true,
                     },
                   },
                 },
@@ -97,6 +122,18 @@ export async function getOrganisationBillingStateByOrgId(
         organisation.maxSeats ??
         subscription.plan.maxSeats ??
         PRICING_PLANS[PLANS.STARTER].maxSeats,
+      subscription: {
+        planId: subscription.planId,
+        planName: subscription.plan.name,
+        planDescription: subscription.plan.description,
+        status: subscription.status,
+        interval: subscription.interval,
+        currentPeriodEnd: subscription.currentPeriodEnd,
+        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        priceAmount: subscription.price.amount,
+        priceCurrency: subscription.price.currency,
+        priceInterval: subscription.price.interval,
+      },
     };
   }
 
@@ -117,6 +154,7 @@ export async function getOrganisationBillingStateByOrgId(
       daysRemaining,
       planName: PRICING_PLANS[PLANS.FREE].name,
       maxSeats: organisation.maxSeats ?? PRICING_PLANS[PLANS.FREE].maxSeats,
+      subscription: null,
     };
   }
 
@@ -134,6 +172,7 @@ export async function getOrganisationBillingStateByOrgId(
     daysRemaining: 0,
     planName: PRICING_PLANS[PLANS.FREE].name,
     maxSeats: organisation.maxSeats ?? PRICING_PLANS[PLANS.FREE].maxSeats,
+    subscription: null,
   };
 }
 
