@@ -9,6 +9,7 @@ export const ORG_ADMIN_ENTITIES = [
   "member",
   "role",
   "invite",
+  "api_token",
 ] as const;
 
 export const ORG_NOTE_ENTITY = "note" as const;
@@ -196,7 +197,66 @@ export async function ensureOrganisationRolesForOrganisation(
   organisationId: string
 ) {
   const permissions = await ensureOrganisationPermissions();
-  return createOrganisationRolesInTx(prisma, organisationId, permissions);
+  const roles = await createOrganisationRolesInTx(
+    prisma,
+    organisationId,
+    permissions
+  );
+
+  // Ensure existing Owner roles receive newly introduced admin permissions (e.g. api_token).
+  await prisma.role.update({
+    where: { id: roles.ownerRole.id },
+    data: {
+      permissions: {
+        connect: permissions.map((permission) => ({ id: permission.id })),
+      },
+    },
+  });
+
+  return roles;
+}
+
+/**
+ * Backfills default `api_token` CRUD permissions onto an existing organisation's
+ * Owner role if it was created before `api_token` permissions existed.
+ */
+export async function syncOwnerApiTokenPermissionsIfMissing(
+  organisationId: string
+) {
+  const ownerRole = await prisma.role.findUnique({
+    where: { scope_name: { scope: organisationId, name: ORG_ROLE_OWNER } },
+    select: {
+      id: true,
+      permissions: {
+        where: { entity: "api_token" },
+        select: { id: true },
+      },
+    },
+  });
+
+  if (!ownerRole || ownerRole.permissions.length > 0) {
+    return;
+  }
+
+  const apiTokenPermissions = await prisma.permission.findMany({
+    where: { entity: "api_token", access: "any" },
+    select: { id: true },
+  });
+
+  if (apiTokenPermissions.length === 0) {
+    return;
+  }
+
+  await prisma.role.update({
+    where: { id: ownerRole.id },
+    data: {
+      permissions: {
+        connect: apiTokenPermissions.map((permission) => ({
+          id: permission.id,
+        })),
+      },
+    },
+  });
 }
 
 export async function createOrganisationWithOwner({

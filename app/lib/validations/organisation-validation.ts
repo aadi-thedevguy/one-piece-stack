@@ -103,3 +103,64 @@ export const DeleteMemberDataSchema = z.object({
   intent: z.literal("delete-member-data"),
   memberId: z.string().min(1),
 });
+
+const DATE_INPUT_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export const OptionalExpiryDateSchema = z
+  .union([z.literal(""), z.string().trim()])
+  .optional()
+  .transform((value, ctx) => {
+    if (!value) {
+      return null;
+    }
+    if (!DATE_INPUT_REGEX.test(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Use a valid date (YYYY-MM-DD)",
+      });
+      return z.NEVER;
+    }
+    const parsed = new Date(`${value}T23:59:59.999Z`);
+    if (Number.isNaN(parsed.getTime())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Invalid expiry date",
+      });
+      return z.NEVER;
+    }
+    if (parsed.getTime() <= Date.now()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Expiry date must be in the future",
+      });
+      return z.NEVER;
+    }
+    return parsed;
+  });
+
+export const CreateApiTokenSchema = z.object({
+  intent: z.literal("create-api-token"),
+  name: z
+    .string({ message: "Token name is required" })
+    .trim()
+    .min(2, { message: "Token name must be at least 2 characters" })
+    .max(80, { message: "Token name must be at most 80 characters" }),
+  userId: z.string().min(1, { message: "Select a member" }),
+  expiresAt: OptionalExpiryDateSchema,
+});
+
+export const RevokeApiTokenSchema = z.object({
+  intent: z.literal("revoke-api-token"),
+  tokenId: z.string().min(1),
+});
+
+export const UpdateApiTokenExpirySchema = z.object({
+  intent: z.literal("update-api-token-expiry"),
+  tokenId: z.string().min(1),
+  expiresAt: OptionalExpiryDateSchema,
+});
+
+export const DeleteApiTokenSchema = z.object({
+  intent: z.literal("delete-api-token"),
+  tokenId: z.string().min(1),
+});

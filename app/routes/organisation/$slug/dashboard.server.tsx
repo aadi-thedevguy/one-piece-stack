@@ -5,6 +5,12 @@ import { z } from "zod";
 import { OrganisationInviteEmail } from "~/components/mails/organisation-invite-email";
 import { trackEvent } from "~/lib/analytics.server";
 import {
+  createApiToken,
+  deleteApiToken,
+  revokeApiToken,
+  updateApiTokenExpiry,
+} from "~/lib/auth/api-token.server";
+import {
   contextHasOrgPermission,
   type OrganisationMemberContext,
   requireOrgMember,
@@ -30,11 +36,15 @@ import { deleteUserAndAssociatedData } from "~/lib/user-deletion.server";
 import { getDomainUrl } from "~/lib/utils";
 import {
   ChangeMemberRoleSchema,
+  CreateApiTokenSchema,
   CreateOrganisationRoleSchema,
+  DeleteApiTokenSchema,
   DeleteMemberDataSchema,
   DeleteOrganisationRoleSchema,
   InviteMemberSchema,
+  RevokeApiTokenSchema,
   RevokeInviteSchema,
+  UpdateApiTokenExpirySchema,
   UpdateOrganisationSchema,
   UpdateRolePermissionsSchema,
 } from "~/lib/validations/organisation-validation";
@@ -813,6 +823,248 @@ export async function deleteMemberDataAction({
   });
 }
 
+async function requireApiTokenAccess(
+  request: Request,
+  slug: string,
+  action: "create" | "read" | "update" | "delete"
+) {
+  const context = await requireOrgMember(request, slug);
+  const isOwnerOrSuperadmin =
+    context.isSuperadmin || context.membership?.role.name === ORG_ROLE_OWNER;
+  const hasPermission =
+    isOwnerOrSuperadmin ||
+    contextHasOrgPermission(context, `${action}:api_token`);
+  invariantResponse(
+    hasPermission,
+    `Unauthorized: required organisation permission: ${action}:api_token`,
+    { status: 403 }
+  );
+  return context;
+}
+
+async function findOrganisationApiToken(
+  tokenId: string,
+  organisationId: string
+) {
+  return prisma.apiToken.findFirst({
+    where: {
+      id: tokenId,
+      user: {
+        organisationMemberships: {
+          some: { organisationId },
+        },
+      },
+    },
+    select: {
+      id: true,
+      name: true,
+      userId: true,
+      revokedAt: true,
+    },
+  });
+}
+
+export async function createApiTokenAction({
+  request,
+  slug,
+  formData,
+}: {
+  request: Request;
+  slug: string;
+  formData: FormData;
+}) {
+  const context = await requireApiTokenAccess(request, slug, "create");
+  const submission = await parseWithZod(formData, {
+    schema: CreateApiTokenSchema.superRefine(async (value, ctx) => {
+      const targetMembership = await prisma.organisationMember.findFirst({
+        where: {
+          organisationId: context.organisation.id,
+          userId: value.userId,
+        },
+        select: { id: true },
+      });
+      if (!targetMembership) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["userId"],
+          message: "Selected user is not a member of this organisation",
+        });
+      }
+    }),
+    async: true,
+  });
+
+  if (submission.status !== "success") {
+    return data(
+      { result: submission.reply() },
+      { status: submission.status === "error" ? 400 : 200 }
+    );
+  }
+
+  const targetMembership = await prisma.organisationMember.findFirstOrThrow({
+    where: {
+      organisationId: context.organisation.id,
+      userId: submission.value.userId,
+    },
+    select: {
+      user: {
+        select: { id: true, name: true, username: true, email: true },
+      },
+    },
+  });
+
+  const created = await createApiToken({
+    userId: targetMembership.user.id,
+    name: submission.value.name,
+    expiresAt: submission.value.expiresAt,
+  });
+
+  await trackEvent({
+    type: "organisation.api_token.created",
+    userId: context.userId,
+    organisationId: context.organisation.id,
+    metadata: {
+      tokenId: created.id,
+      targetUserId: targetMembership.user.id,
+      hasExpiry: Boolean(created.expiresAt),
+    },
+  });
+
+  return data({
+    result: submission.reply({ resetForm: true }),
+    createdToken: {
+      id: created.id,
+      name: created.name,
+      token: created.token,
+      tokenPrefix: created.tokenPrefix,
+      expiresAt: created.expiresAt?.toISOString() ?? null,
+      user: targetMembership.user,
+    },
+  });
+}
+
+export async function revokeApiTokenAction({
+  request,
+  slug,
+  formData,
+}: {
+  request: Request;
+  slug: string;
+  formData: FormData;
+}) {
+  const context = await requireApiTokenAccess(request, slug, "update");
+  const submission = parseWithZod(formData, {
+    schema: RevokeApiTokenSchema,
+  });
+  if (submission.status !== "success") {
+    return data({ error: "Invalid revoke request" }, { status: 400 });
+  }
+
+  const token = await findOrganisationApiToken(
+    submission.value.tokenId,
+    context.organisation.id
+  );
+  invariantResponse(token, "API token not found", { status: 404 });
+
+  await revokeApiToken(token.id, token.userId);
+
+  await trackEvent({
+    type: "organisation.api_token.revoked",
+    userId: context.userId,
+    organisationId: context.organisation.id,
+    metadata: { tokenId: token.id, targetUserId: token.userId },
+  });
+
+  return data({ status: "revoked" as const, tokenId: token.id });
+}
+
+export async function updateApiTokenExpiryAction({
+  request,
+  slug,
+  formData,
+}: {
+  request: Request;
+  slug: string;
+  formData: FormData;
+}) {
+  const context = await requireApiTokenAccess(request, slug, "update");
+  const submission = parseWithZod(formData, {
+    schema: UpdateApiTokenExpirySchema,
+  });
+  if (submission.status !== "success") {
+    return data(
+      { result: submission.reply() },
+      { status: submission.status === "error" ? 400 : 200 }
+    );
+  }
+
+  const token = await findOrganisationApiToken(
+    submission.value.tokenId,
+    context.organisation.id
+  );
+  invariantResponse(token, "API token not found", { status: 404 });
+
+  if (token.revokedAt) {
+    return data(
+      { error: "Cannot change expiry on a revoked token" },
+      { status: 400 }
+    );
+  }
+
+  await updateApiTokenExpiry({
+    tokenId: token.id,
+    userId: token.userId,
+    expiresAt: submission.value.expiresAt,
+  });
+
+  await trackEvent({
+    type: "organisation.api_token.updated",
+    userId: context.userId,
+    organisationId: context.organisation.id,
+    metadata: {
+      tokenId: token.id,
+      expiresAt: submission.value.expiresAt?.toISOString() ?? null,
+    },
+  });
+
+  return data({ status: "updated" as const, tokenId: token.id });
+}
+
+export async function deleteApiTokenAction({
+  request,
+  slug,
+  formData,
+}: {
+  request: Request;
+  slug: string;
+  formData: FormData;
+}) {
+  const context = await requireApiTokenAccess(request, slug, "delete");
+  const submission = parseWithZod(formData, {
+    schema: DeleteApiTokenSchema,
+  });
+  if (submission.status !== "success") {
+    return data({ error: "Invalid delete request" }, { status: 400 });
+  }
+
+  const token = await findOrganisationApiToken(
+    submission.value.tokenId,
+    context.organisation.id
+  );
+  invariantResponse(token, "API token not found", { status: 404 });
+
+  await deleteApiToken(token.id, token.userId);
+
+  await trackEvent({
+    type: "organisation.api_token.deleted",
+    userId: context.userId,
+    organisationId: context.organisation.id,
+    metadata: { tokenId: token.id, targetUserId: token.userId },
+  });
+
+  return data({ status: "deleted" as const, tokenId: token.id });
+}
+
 export function getOrganisationCapabilityFlags(
   context: OrganisationMemberContext
 ) {
@@ -820,6 +1072,17 @@ export function getOrganisationCapabilityFlags(
     context.isSuperadmin || context.membership?.role.name === ORG_ROLE_OWNER;
 
   return {
+    canCreateApiToken:
+      isOwnerOrSuperadmin ||
+      contextHasOrgPermission(context, "create:api_token"),
+    canReadApiTokens:
+      isOwnerOrSuperadmin || contextHasOrgPermission(context, "read:api_token"),
+    canUpdateApiToken:
+      isOwnerOrSuperadmin ||
+      contextHasOrgPermission(context, "update:api_token"),
+    canDeleteApiToken:
+      isOwnerOrSuperadmin ||
+      contextHasOrgPermission(context, "delete:api_token"),
     canCreateRole: contextHasOrgPermission(context, "create:role"),
     canDeleteInvite: contextHasOrgPermission(context, "delete:invite"),
     canDeleteMemberData: isOwnerOrSuperadmin,
