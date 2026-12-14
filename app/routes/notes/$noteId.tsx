@@ -41,7 +41,7 @@ export async function loader({ context, params }: Route.LoaderArgs) {
           title: true,
           content: true,
           ownerId: true,
-          owner: { select: { username: true } },
+          owner: { select: { name: true, username: true } },
           updatedAt: true,
         },
       });
@@ -61,7 +61,7 @@ export async function loader({ context, params }: Route.LoaderArgs) {
   const timeAgo = formatDistanceToNow(date);
 
   return data(
-    { note, timeAgo, canDelete, canEdit },
+    { note, isOwner, timeAgo, canDelete, canEdit },
     { headers: { "Server-Timing": timings.toString() } }
   );
 }
@@ -100,6 +100,9 @@ export async function action({ request, context }: Route.ActionArgs) {
   await prisma.note.delete({ where: { id: note.id } });
   await cache.delete(`note:${note.id}`);
   await cache.delete(`user-notes:${userId}`);
+  if (note.ownerId !== userId) {
+    await cache.delete(`user-notes:${note.ownerId}`);
+  }
   await trackEvent({
     type: "note.deleted",
     userId,
@@ -137,9 +140,17 @@ export default function NoteRoute({
       ref={sectionRef}
       tabIndex={-1} // Make the section focusable without keyboard navigation
     >
-      <h2 className="mb-2 pt-12 text-h2 lg:mb-6" id="note-title">
-        {loaderData.note.title}
-      </h2>
+      <div className="mb-2 pt-12 lg:mb-6">
+        <h2 className="text-h2" id="note-title">
+          {loaderData.note.title}
+        </h2>
+        {loaderData.isOwner ? null : (
+          <p className="mt-1 text-muted-foreground text-sm">
+            Created by{" "}
+            {loaderData.note.owner.name ?? loaderData.note.owner.username}
+          </p>
+        )}
+      </div>
       <div className={`${displayBar ? "pb-24" : "pb-12"} overflow-y-auto`}>
         <p className="whitespace-break-spaces text-sm md:text-lg">
           {loaderData.note.content}

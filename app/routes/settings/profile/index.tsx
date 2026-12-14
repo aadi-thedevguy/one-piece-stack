@@ -22,7 +22,6 @@ import { buttonVariants } from "~/components/ui/button";
 import {
   adminPlaceholderAvatar,
   deleteDataActionIntent,
-  placeholderAvatar,
   profileUpdateActionIntent,
   sessionKey,
   signOutOfSessionsActionIntent,
@@ -30,13 +29,11 @@ import {
 import { userIdContext } from "~/context";
 import { requireUserId } from "~/lib/auth/auth.server";
 import { authSessionStorage } from "~/lib/auth/session.server";
-import { cache } from "~/lib/cache.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { ORG_ROLE_OWNER } from "~/lib/organisation";
-import { cancelSubscription } from "~/lib/payment.server";
 import { redirectWithToast } from "~/lib/toast.server";
-import { deleteProfileImage } from "~/lib/upload.server";
+import { deleteUserAndAssociatedData } from "~/lib/user-deletion.server";
 import { cn, getUserImgSrc, useDoubleCheck, useIsPending } from "~/lib/utils";
 import { NameSchema, UsernameSchema } from "~/lib/validations/user-validation";
 import type { Route } from "./+types";
@@ -98,12 +95,16 @@ export async function loader({ context }: Route.LoaderArgs) {
     }),
   ]);
 
+  const hasOrganisationMembership = user.organisationMemberships.length > 0;
+  const ownsOrganisation = user.organisationMemberships.some(
+    (membership) => membership.role.name === ORG_ROLE_OWNER
+  );
+
   return {
     user,
     isAdmin,
-    ownsOrganisation: user.organisationMemberships.some(
-      (membership) => membership.role.name === ORG_ROLE_OWNER
-    ),
+    ownsOrganisation,
+    canDeleteAccount: ownsOrganisation || !hasOrganisationMembership,
     hasPassword: Boolean(password),
     isTwoFactorEnabled: Boolean(twoFactorVerification),
   };
@@ -222,7 +223,16 @@ export default function EditUserProfile({ loaderData }: Route.ComponentProps) {
           </Link>
         </div>
         <SignOutOfSessions loaderData={loaderData} />
-        <DeleteData ownsOrganisation={loaderData.ownsOrganisation} />
+        {loaderData.canDeleteAccount ? (
+          <DeleteData ownsOrganisation={loaderData.ownsOrganisation} />
+        ) : (
+          <div className="border-border border-t pt-6">
+            <p className="text-muted-foreground text-sm">
+              Only your organisation Owner can delete member user data. Contact
+              your Owner if you need your account removed.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -404,8 +414,6 @@ async function deleteDataAction({ request, userId }: ProfileActionArgs) {
           _count: { select: { members: true } },
         },
       },
-      image: { select: { objectKey: true } },
-      subscription: { select: { id: true, status: true } },
       organisationMemberships: {
         select: {
           organisationId: true,
@@ -421,6 +429,16 @@ async function deleteDataAction({ request, userId }: ProfileActionArgs) {
   });
 
   invariantResponse(user, "User not found", { status: 404 });
+
+  const hasOrganisationMembership = user.organisationMemberships.length > 0;
+  const ownsAnyOrganisation = user.organisationMemberships.some(
+    (membership) => membership.role.name === ORG_ROLE_OWNER
+  );
+  invariantResponse(
+    ownsAnyOrganisation || !hasOrganisationMembership,
+    "Only an organisation Owner can delete user data. Normal members cannot delete their own data or leave an organisation.",
+    { status: 403 }
+  );
 
   const orgIdsToDelete = new Set<string>();
   for (const membership of user.organisationMemberships) {
@@ -439,40 +457,10 @@ async function deleteDataAction({ request, userId }: ProfileActionArgs) {
     orgIdsToDelete.add(user.organisationId);
   }
 
-  if (
-    user.subscription &&
-    (user.subscription.status === "active" ||
-      user.subscription.status === "trialing")
-  ) {
-    try {
-      await cancelSubscription(user.subscription.id);
-    } catch {
-      // Do not block account deletion if billing provider request fails.
-    }
-  }
-
-  await prisma.$transaction(async (tx) => {
-    if (orgIdsToDelete.size > 0) {
-      await tx.organisation.deleteMany({
-        where: { id: { in: [...orgIdsToDelete] } },
-      });
-    }
-    await tx.user.delete({ where: { id: userId } });
+  await deleteUserAndAssociatedData({
+    userId,
+    orgIdsToDelete: [...orgIdsToDelete],
   });
-
-  if (
-    user.image?.objectKey &&
-    user.image.objectKey !== placeholderAvatar &&
-    user.image.objectKey !== adminPlaceholderAvatar
-  ) {
-    try {
-      await deleteProfileImage(user.image.objectKey);
-    } catch {
-      // Ignore storage cleanup errors after user deletion.
-    }
-  }
-
-  await cache.delete(`user-notes:${userId}`);
 
   const authSession = await authSessionStorage.getSession(
     request.headers.get("cookie")

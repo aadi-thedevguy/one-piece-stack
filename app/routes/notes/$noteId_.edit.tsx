@@ -98,6 +98,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   await cache.delete(`note:${noteId}`);
   await cache.delete(`user-notes:${userId}`);
+  if (existing?.ownerId && existing.ownerId !== userId) {
+    await cache.delete(`user-notes:${existing.ownerId}`);
+  }
   await trackEvent({
     type: "note.updated",
     userId,

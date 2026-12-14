@@ -149,9 +149,6 @@ export default function OrganisationLayout({
               Admin user management
             </OrgNavLink>
           ) : null}
-          <OrgNavLink end to="/plans">
-            Plans & seats
-          </OrgNavLink>
           {isSuperadmin ? (
             <OrgNavLink end to="/superadmin/organizations">
               All organisations

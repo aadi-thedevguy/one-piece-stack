@@ -7,6 +7,7 @@ import { trackEvent } from "~/lib/analytics.server";
 import {
   contextHasOrgPermission,
   type OrganisationMemberContext,
+  requireOrgMember,
   requireOrgPermission,
 } from "~/lib/auth/organisation.server";
 import { getOrganisationBillingStateByOrgId } from "~/lib/billing.server";
@@ -25,10 +26,12 @@ import {
   ORG_PERMISSION_ENTITIES,
 } from "~/lib/organisation.server";
 import { redirectWithToast } from "~/lib/toast.server";
+import { deleteUserAndAssociatedData } from "~/lib/user-deletion.server";
 import { getDomainUrl } from "~/lib/utils";
 import {
   ChangeMemberRoleSchema,
   CreateOrganisationRoleSchema,
+  DeleteMemberDataSchema,
   DeleteOrganisationRoleSchema,
   InviteMemberSchema,
   RevokeInviteSchema,
@@ -703,10 +706,13 @@ export async function updateOrganisationAction({
   slug: string;
   formData: FormData;
 }) {
-  const context = await requireOrgPermission(
-    request,
-    slug,
-    "update:organisation"
+  const context = await requireOrgMember(request, slug);
+  const isOwnerOrSuperadmin =
+    context.isSuperadmin || context.membership?.role.name === ORG_ROLE_OWNER;
+  invariantResponse(
+    isOwnerOrSuperadmin,
+    "Only the organisation Owner can update organisation settings.",
+    { status: 403 }
   );
   const submission = parseWithZod(formData, {
     schema: UpdateOrganisationSchema,
@@ -737,20 +743,91 @@ export async function updateOrganisationAction({
   });
 }
 
+export async function deleteMemberDataAction({
+  request,
+  slug,
+  formData,
+}: {
+  request: Request;
+  slug: string;
+  formData: FormData;
+}) {
+  const context = await requireOrgMember(request, slug);
+  const isOwnerOrSuperadmin =
+    context.isSuperadmin || context.membership?.role.name === ORG_ROLE_OWNER;
+  invariantResponse(
+    isOwnerOrSuperadmin,
+    "Only the organisation Owner can delete member user data.",
+    { status: 403 }
+  );
+
+  const submission = parseWithZod(formData, {
+    schema: DeleteMemberDataSchema,
+  });
+  if (submission.status !== "success") {
+    return redirectWithToast(`/organisation/${slug}/dashboard`, {
+      type: "error",
+      title: "Invalid request",
+      description: "Could not delete member data.",
+    });
+  }
+
+  const member = await prisma.organisationMember.findFirst({
+    where: {
+      id: submission.value.memberId,
+      organisationId: context.organisation.id,
+    },
+    select: {
+      id: true,
+      userId: true,
+      role: { select: { name: true } },
+      user: { select: { email: true, username: true } },
+    },
+  });
+  invariantResponse(member, "Member not found", { status: 404 });
+
+  if (member.role.name === ORG_ROLE_OWNER || member.userId === context.userId) {
+    return redirectWithToast(`/organisation/${slug}/dashboard`, {
+      type: "error",
+      title: "Action blocked",
+      description: "Cannot delete the organisation Owner here.",
+    });
+  }
+
+  await deleteUserAndAssociatedData({ userId: member.userId });
+
+  await trackEvent({
+    type: "organisation.member.deleted",
+    userId: context.userId,
+    organisationId: context.organisation.id,
+    metadata: {
+      deletedUserId: member.userId,
+      deletedEmail: member.user.email,
+    },
+  });
+
+  return redirectWithToast(`/organisation/${slug}/dashboard`, {
+    type: "success",
+    title: "Member data deleted",
+    description: `Deleted ${member.user.email} and all associated user data.`,
+  });
+}
+
 export function getOrganisationCapabilityFlags(
   context: OrganisationMemberContext
 ) {
+  const isOwnerOrSuperadmin =
+    context.isSuperadmin || context.membership?.role.name === ORG_ROLE_OWNER;
+
   return {
     canCreateRole: contextHasOrgPermission(context, "create:role"),
     canDeleteInvite: contextHasOrgPermission(context, "delete:invite"),
+    canDeleteMemberData: isOwnerOrSuperadmin,
     canDeleteRole: contextHasOrgPermission(context, "delete:role"),
     canInvite: contextHasOrgPermission(context, "create:invite"),
     canManageRoles: contextHasOrgPermission(context, "update:role"),
     canUpdateMember: contextHasOrgPermission(context, "update:member"),
-    canUpdateOrganisation: contextHasOrgPermission(
-      context,
-      "update:organisation"
-    ),
+    canUpdateOrganisation: isOwnerOrSuperadmin,
     canReadMembers: contextHasOrgPermission(context, "read:member"),
     canReadInvites: contextHasOrgPermission(context, "read:invite"),
     canReadRoles: contextHasOrgPermission(context, "read:role"),

@@ -76,6 +76,7 @@ import type { Route } from "./+types/dashboard";
 import {
   changeMemberRoleAction,
   createRoleAction,
+  deleteMemberDataAction,
   deleteRoleAction,
   getOrganisationCapabilityFlags,
   inviteMemberAction,
@@ -243,6 +244,8 @@ export async function action({ request, params }: Route.ActionArgs) {
       return updateRolePermissionsAction({ request, slug, formData });
     case "update-organisation":
       return updateOrganisationAction({ request, slug, formData });
+    case "delete-member-data":
+      return deleteMemberDataAction({ request, slug, formData });
     default:
       throw new Response(`Unknown intent: ${intent}`, { status: 400 });
   }
@@ -315,6 +318,7 @@ export default function OrganisationDashboardRoute({
           {loaderData.canReadMembers ? (
             <MembersTableSection
               assignableRoles={loaderData.assignableRoles}
+              canDeleteMemberData={loaderData.canDeleteMemberData}
               canUpdateMember={loaderData.canUpdateMember}
               members={loaderData.members}
             />
@@ -469,13 +473,17 @@ function InviteMemberSection({
 
 function MembersTableSection({
   assignableRoles,
+  canDeleteMemberData,
   canUpdateMember,
   members,
 }: {
   assignableRoles: Route.ComponentProps["loaderData"]["assignableRoles"];
+  canDeleteMemberData: boolean;
   canUpdateMember: boolean;
   members: Route.ComponentProps["loaderData"]["members"];
 }) {
+  const showActions = canUpdateMember || canDeleteMemberData;
+
   return (
     <section className="space-y-4">
       <div className="flex items-end justify-between gap-3">
@@ -493,7 +501,7 @@ function MembersTableSection({
               <TableHead>Member</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Joined</TableHead>
-              {canUpdateMember ? (
+              {showActions ? (
                 <TableHead className="text-right">Actions</TableHead>
               ) : null}
             </TableRow>
@@ -525,18 +533,30 @@ function MembersTableSection({
                 <TableCell>
                   {new Date(member.createdAt).toLocaleDateString()}
                 </TableCell>
-                {canUpdateMember ? (
+                {showActions ? (
                   <TableCell className="text-right">
                     {member.role.name === ORG_ROLE_OWNER ? (
                       <span className="text-muted-foreground text-xs">
                         Primary Owner
                       </span>
                     ) : (
-                      <MemberRoleMenu
-                        memberId={member.id}
-                        roles={assignableRoles}
-                        selectedRoleId={member.role.id}
-                      />
+                      <div className="flex items-center justify-end gap-2">
+                        {canUpdateMember ? (
+                          <MemberRoleMenu
+                            memberId={member.id}
+                            roles={assignableRoles}
+                            selectedRoleId={member.role.id}
+                          />
+                        ) : null}
+                        {canDeleteMemberData ? (
+                          <DeleteMemberButton
+                            memberId={member.id}
+                            memberLabel={
+                              member.user.name || member.user.username
+                            }
+                          />
+                        ) : null}
+                      </div>
                     )}
                   </TableCell>
                 ) : null}
@@ -978,6 +998,39 @@ function MemberRoleMenu({
   );
 }
 
+function DeleteMemberButton({
+  memberId,
+  memberLabel,
+}: {
+  memberId: string;
+  memberLabel: string;
+}) {
+  const fetcher = useFetcher();
+  const dc = useDoubleCheck();
+  return (
+    <fetcher.Form method="POST">
+      <AuthenticityTokenInput />
+      <input name="intent" type="hidden" value="delete-member-data" />
+      <input name="memberId" type="hidden" value={memberId} />
+      <Button
+        aria-label={
+          dc.doubleCheck
+            ? `Confirm delete user data for ${memberLabel}`
+            : `Delete user data for ${memberLabel}`
+        }
+        disabled={fetcher.state !== "idle"}
+        size="sm"
+        type="submit"
+        variant={dc.doubleCheck ? "destructive" : "outline"}
+        {...dc.getButtonProps()}
+      >
+        <Trash2 aria-hidden className="mr-1.5 h-3.5 w-3.5" />
+        {dc.doubleCheck ? "Confirm delete" : "Delete user data"}
+      </Button>
+    </fetcher.Form>
+  );
+}
+
 function RevokeInviteButton({ inviteId }: { inviteId: string }) {
   const fetcher = useFetcher();
   const dc = useDoubleCheck();
@@ -1057,10 +1110,20 @@ function OrganisationSettingsTabContent({
           </Form>
         </section>
       ) : (
-        <p className="text-muted-foreground text-sm">
-          You need the <code>update:organisation</code> permission to edit
-          organisation settings.
-        </p>
+        <section className="space-y-3 rounded-lg border bg-muted/20 p-6">
+          <div>
+            <h2 className="font-semibold text-xl">Organisation settings</h2>
+            <p className="text-muted-foreground text-sm">
+              Only the organisation Owner can update organisation settings.
+            </p>
+          </div>
+          <div className="max-w-md space-y-1">
+            <p className="font-medium text-sm">Organisation name</p>
+            <p className="rounded-md border bg-background px-3 py-2 text-muted-foreground text-sm">
+              {organisationName}
+            </p>
+          </div>
+        </section>
       )}
     </TabsContent>
   );
