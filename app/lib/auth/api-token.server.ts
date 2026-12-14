@@ -140,3 +140,24 @@ export async function revokeApiToken(tokenId: string, userId: string) {
     data: { revokedAt: new Date() },
   });
 }
+
+export async function updateApiTokenExpiry({
+  tokenId,
+  userId,
+  expiresAt,
+}: {
+  tokenId: string;
+  userId: string;
+  expiresAt: Date | null;
+}) {
+  return prisma.apiToken.updateMany({
+    where: { id: tokenId, userId, revokedAt: null },
+    data: { expiresAt },
+  });
+}
+
+export async function deleteApiToken(tokenId: string, userId: string) {
+  return prisma.apiToken.deleteMany({
+    where: { id: tokenId, userId },
+  });
+}
