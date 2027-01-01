@@ -56,3 +56,53 @@ export async function cancelSubscription(subscriptionId: string) {
     cancel_at_next_billing_date: true,
   });
 }
+
+const CENTS_PER_DOLLAR = 100;
+
+export async function createAppointmentCheckoutSession({
+  amountDollars,
+  appointmentPaymentId,
+  customerEmail,
+  customerName,
+  returnUrl,
+}: {
+  amountDollars: number;
+  appointmentPaymentId: string;
+  customerEmail: string;
+  customerName: string;
+  returnUrl: string;
+}) {
+  if (!process.env.DODO_PAYMENTS_API_KEY) {
+    throw new Error("Online payment is not configured.");
+  }
+
+  const amountCents = amountDollars * CENTS_PER_DOLLAR;
+  const product = await getOrCreateProduct({
+    name: `CareFlow consultation ${amountCents}`,
+    description: "Clinic consultation fee",
+    tax_category: "digital_products",
+    price: {
+      type: "one_time_price",
+      price: amountCents,
+      currency: "USD",
+      discount: 0,
+      purchasing_power_parity: false,
+    },
+  });
+
+  const session = await dodoClient.checkoutSessions.create({
+    customer: {
+      email: customerEmail,
+      name: customerName,
+    },
+    product_cart: [{ product_id: product.product_id, quantity: 1 }],
+    metadata: { appointmentPaymentId },
+    return_url: returnUrl,
+  });
+
+  if (!session.checkout_url) {
+    throw new Error("Failed to create the payment checkout.");
+  }
+
+  return session.checkout_url;
+}

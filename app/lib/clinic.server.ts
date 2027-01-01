@@ -136,6 +136,7 @@ export async function getOrganisationMembershipOrRedirect(userId: string) {
   const membership = await prisma.organisationMember.findUnique({
     where: { userId },
     select: {
+      role: { select: { name: true } },
       organisation: {
         select: {
           id: true,
@@ -149,7 +150,24 @@ export async function getOrganisationMembershipOrRedirect(userId: string) {
   if (!membership) {
     throw redirect("/onboarding/organisation");
   }
-  return membership.organisation;
+  return {
+    ...membership.organisation,
+    roleName: membership.role.name,
+    isOwner: membership.role.name === ORG_ROLE_OWNER,
+  };
+}
+
+export async function requireClinicOnboardingOwner(userId: string) {
+  const organisation = await getOrganisationMembershipOrRedirect(userId);
+  if (!organisation.isOwner) {
+    throw new Response("Only the organisation owner can set up the clinic.", {
+      status: 403,
+    });
+  }
+  if (organisation.clinic?.onboardingDone) {
+    throw redirect("/dashboard");
+  }
+  return organisation;
 }
 
 function defaultBusinessHours(clinicId: string) {
@@ -506,7 +524,6 @@ export async function bookAppointment({
   patientEmail,
   patientName,
   patientPhone,
-  payNow,
   reason,
   time,
 }: {
@@ -516,7 +533,6 @@ export async function bookAppointment({
   patientEmail: string;
   patientName: string;
   patientPhone?: string;
-  payNow: boolean;
   reason?: string;
   time: string;
 }) {
@@ -541,7 +557,8 @@ export async function bookAppointment({
   const existingPatient = await prisma.patient.findFirst({
     where: {
       organisationId,
-      OR: [{ email: patientEmail }, { name: patientName, email: patientEmail }],
+      email: { equals: patientEmail, mode: "insensitive" },
+      name: { equals: patientName, mode: "insensitive" },
     },
   });
   const patient =
@@ -563,14 +580,13 @@ export async function bookAppointment({
       startsAt: slot.startsAt,
       endsAt: slot.endsAt,
       reason: reason || "Consultation",
-      isPriority: payNow,
+      isPriority: false,
       status: "CONFIRMED",
       payment: {
         create: {
           amount: doctor.consultationFee,
           currency: "USD",
-          status: payNow ? "PAID" : "PENDING",
-          paidAt: payNow ? new Date() : null,
+          status: "PENDING",
         },
       },
     },
@@ -578,6 +594,53 @@ export async function bookAppointment({
   });
 
   return appointment;
+}
+
+export async function getPublicAppointmentConfirmation({
+  appointmentId,
+  organisationId,
+}: {
+  appointmentId: string;
+  organisationId: string;
+}) {
+  return prisma.appointment.findFirst({
+    where: { id: appointmentId, organisationId },
+    include: { doctor: true, payment: true },
+  });
+}
+
+export async function markAppointmentPaymentPaid({
+  appointmentPaymentId,
+  providerId,
+}: {
+  appointmentPaymentId: string;
+  providerId: string;
+}) {
+  const payment = await prisma.appointmentPayment.findUnique({
+    where: { id: appointmentPaymentId },
+    select: { id: true, appointmentId: true, status: true },
+  });
+  if (!payment) {
+    return;
+  }
+  if (payment.status === "PAID") {
+    return;
+  }
+
+  await prisma.$transaction([
+    prisma.appointmentPayment.update({
+      where: { id: payment.id },
+      data: {
+        status: "PAID",
+        paidAt: new Date(),
+        providerId,
+      },
+    }),
+    prisma.appointment.update({
+      where: { id: payment.appointmentId },
+      data: { isPriority: true },
+    }),
+  ]);
 }
 
 export async function updateAppointmentStatus({

@@ -12,15 +12,17 @@ import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { formatFee, initialsForName } from "~/lib/clinic";
+import { formatDisplayTime, formatFee, initialsForName } from "~/lib/clinic";
 import {
   bookAppointment,
+  getPublicAppointmentConfirmation,
   getPublicClinicBySlug,
   listAvailableSlots,
 } from "~/lib/clinic.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
+import { createAppointmentCheckoutSession } from "~/lib/payment.server";
 import type { Route } from "./+types/$slug";
 
 function upcomingDates(days = 7) {
@@ -74,11 +76,40 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     selectedDate: date,
     slots: slots.map((slot) => slot.label),
     dates: upcomingDates(),
-    confirmation: url.searchParams.get("confirmed") === "1",
-    confirmedDoctor: url.searchParams.get("doctor") ?? "",
-    confirmedTime: url.searchParams.get("time") ?? "",
-    confirmedDate: url.searchParams.get("date") ?? "",
-    prepaid: url.searchParams.get("prepaid") === "1",
+    confirmation: await loadConfirmationView({
+      appointmentId:
+        url.searchParams.get("confirmed") === "1"
+          ? (url.searchParams.get("appointmentId") ?? "")
+          : "",
+      organisationId: clinic.organisation.id,
+    }),
+  };
+}
+
+async function loadConfirmationView({
+  appointmentId,
+  organisationId,
+}: {
+  appointmentId: string;
+  organisationId: string;
+}) {
+  if (!appointmentId) {
+    return null;
+  }
+  const appointment = await getPublicAppointmentConfirmation({
+    appointmentId,
+    organisationId,
+  });
+  if (!appointment) {
+    return null;
+  }
+  const month = String(appointment.startsAt.getMonth() + 1).padStart(2, "0");
+  const day = String(appointment.startsAt.getDate()).padStart(2, "0");
+  return {
+    doctorName: appointment.doctor.name,
+    date: `${appointment.startsAt.getFullYear()}-${month}-${day}`,
+    time: formatDisplayTime(appointment.startsAt),
+    prepaid: appointment.payment?.status === "PAID",
   };
 }
 
@@ -92,6 +123,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   checkHoneypot(formData);
 
   try {
+    const payNow = formData.get("payNow") === "1";
     const appointment = await bookAppointment({
       organisationId: clinic.organisation.id,
       doctorId: String(formData.get("doctorId") || ""),
@@ -101,16 +133,19 @@ export async function action({ params, request }: Route.ActionArgs) {
       patientEmail: String(formData.get("patientEmail") || "").trim(),
       patientPhone: String(formData.get("patientPhone") || "").trim(),
       reason: String(formData.get("reason") || "").trim(),
-      payNow: formData.get("payNow") === "1",
     });
-    const search = new URLSearchParams({
-      confirmed: "1",
-      doctor: appointment.doctor.name,
-      time: String(formData.get("time") || ""),
-      date: String(formData.get("date") || ""),
-      prepaid: appointment.isPriority ? "1" : "0",
-    });
-    return redirect(`/book/${params.slug}?${search.toString()}`);
+    const confirmationUrl = `/book/${params.slug}?confirmed=1&appointmentId=${appointment.id}`;
+    if (payNow && appointment.payment && process.env.DODO_PAYMENTS_API_KEY) {
+      const checkoutUrl = await createAppointmentCheckoutSession({
+        amountDollars: appointment.payment.amount,
+        appointmentPaymentId: appointment.payment.id,
+        customerEmail: appointment.patient.email ?? "",
+        customerName: appointment.patient.name,
+        returnUrl: `${process.env.SERVER_URL}${confirmationUrl}`,
+      });
+      return redirect(checkoutUrl);
+    }
+    return redirect(confirmationUrl);
   } catch (error) {
     const message =
       error instanceof Error
@@ -142,13 +177,14 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
           </div>
           <h1 className="mt-6 font-semibold text-3xl">You’re all booked</h1>
           <p className="mt-3 text-muted-foreground">
-            Your appointment with {loaderData.confirmedDoctor} is confirmed for{" "}
-            {loaderData.confirmedDate} at {loaderData.confirmedTime}.
+            Your appointment with {loaderData.confirmation.doctorName} is
+            confirmed for {loaderData.confirmation.date} at{" "}
+            {loaderData.confirmation.time}.
           </p>
           <div className="mt-7 rounded-2xl bg-emerald-50 p-4 text-emerald-900 text-sm dark:bg-emerald-950 dark:text-emerald-100">
-            {loaderData.prepaid
+            {loaderData.confirmation.prepaid
               ? "Payment received — your visit has priority status."
-              : "Please arrive 10 minutes early to check in."}
+              : "Please arrive 10 minutes early to check in. Priority is applied after payment is confirmed."}
           </div>
           <Link
             className="mt-7 inline-flex h-11 items-center rounded-full bg-emerald-700 px-6 font-semibold text-white"

@@ -22,8 +22,8 @@ import { WEEKDAY_LABELS } from "~/lib/clinic";
 import {
   completeClinicOnboarding,
   ensureClinicTypes,
-  getOrganisationMembershipOrRedirect,
   importPatientsForOrganisation,
+  requireClinicOnboardingOwner,
   updateClinicHours,
   upsertClinicProfile,
 } from "~/lib/clinic.server";
@@ -49,10 +49,7 @@ export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
 
 export async function loader({ request }: Route.LoaderArgs) {
   const userId = await requireUserId(request);
-  const organisation = await getOrganisationMembershipOrRedirect(userId);
-  if (organisation.clinic?.onboardingDone) {
-    throw redirect("/dashboard");
-  }
+  const organisation = await requireClinicOnboardingOwner(userId);
   await ensureClinicTypes();
   const [types, clinic] = await Promise.all([
     prisma.clinicType.findMany({ orderBy: { name: "asc" } }),
@@ -75,7 +72,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 export async function action({ request }: Route.ActionArgs) {
   const userId = await requireUserId(request);
-  const organisation = await getOrganisationMembershipOrRedirect(userId);
+  const organisation = await requireClinicOnboardingOwner(userId);
   const formData = await request.formData();
   await validateCSRF(formData, request.headers);
   checkHoneypot(formData);
