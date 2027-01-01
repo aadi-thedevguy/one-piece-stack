@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { UniqueEnforcer } from "enforce-unique";
 import { CURRENCIES, INTERVALS, PLANS, PRICING_PLANS } from "~/constants/index";
 import { getDefaultTrialEndDate } from "~/lib/billing.server";
+import { ensureClinicTypes, upsertClinicProfile } from "~/lib/clinic.server";
 import { prisma } from "~/lib/db.server";
 import { ORG_ROLE_MEMBER, ORG_ROLE_OWNER } from "~/lib/organisation";
 import {
@@ -174,6 +175,16 @@ async function seed() {
 
   console.time("🧹 Cleaning up the database...");
   // Ordered deletes: children before parents.
+  await prisma.visitNote.deleteMany();
+  await prisma.appointmentPayment.deleteMany();
+  await prisma.appointment.deleteMany();
+  await prisma.doctorHoliday.deleteMany();
+  await prisma.availability.deleteMany();
+  await prisma.businessHour.deleteMany();
+  await prisma.patient.deleteMany();
+  await prisma.doctor.deleteMany();
+  await prisma.clinic.deleteMany();
+  await prisma.clinicType.deleteMany();
   await prisma.organisationInvite.deleteMany();
   await prisma.organisationMember.deleteMany();
   await prisma.organisation.deleteMany();
@@ -210,7 +221,14 @@ async function seed() {
   //      or `ensureOrganisationPermissions()` in `app/lib/organisation.server.ts`.
   // ---------------------------------------------------------------------------
   console.time("🔑 Creating permissions...");
-  const entities = ["user", "note"];
+  const entities = [
+    "user",
+    "note",
+    "clinic",
+    "doctor",
+    "patient",
+    "appointment",
+  ];
   const actions = ["create", "read", "update", "delete"];
   const accesses = ["own", "any"] as const;
   for (const entity of entities) {
@@ -396,6 +414,22 @@ async function seed() {
     `🏢 Seeded organisation /organisation/${demoOrganisation.slug} with tenant roles ${ORG_ROLE_OWNER}/${ORG_ROLE_MEMBER} (owner role id ${ownerRole.id.slice(0, 6)}…)`
   );
   console.timeEnd("🏢 Creating single-organisation memberships...");
+
+  console.time("🏥 Creating Harbor Health clinic...");
+  await ensureClinicTypes();
+  const harborClinic = await upsertClinicProfile({
+    organisationId: demoOrganisation.id,
+    name: "Harbor Health Clinic",
+    clinicType: "General Clinic",
+    email: "hello@harbor.example.com",
+    phone: "555-0140",
+    address: "128 Harbor Avenue, Portland",
+  });
+  await prisma.clinic.update({
+    where: { id: harborClinic.id },
+    data: { onboardingDone: true },
+  });
+  console.timeEnd("🏥 Creating Harbor Health clinic...");
 
   console.timeEnd("🌱 Database has been seeded");
 }

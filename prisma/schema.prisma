@@ -238,6 +238,10 @@ model Organisation {
   invites      OrganisationInvite[]
   primaryUsers User[]               @relation("UserPrimaryOrganisation")
   events       Event[]
+  clinic       Clinic?
+  doctors      Doctor[]
+  patients     Patient[]
+  appointments Appointment[]
 }
 
 model OrganisationMember {
@@ -375,4 +379,151 @@ model AppSettings {
   eventTrackingEnabled Boolean  @default(true)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+}
+
+// CareFlow clinic domain. Tenant isolation reuses Organisation + OrganisationMember.
+
+model ClinicType {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  clinics     Clinic[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Clinic {
+  id             String         @id @default(cuid())
+  organisationId String         @unique
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  typeId         String?
+  type           ClinicType?    @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  email          String?
+  phone          String?
+  address        String?
+  timezone       String         @default("UTC")
+  onboardingDone Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  businessHours  BusinessHour[]
+}
+
+model Doctor {
+  id              String          @id @default(cuid())
+  name            String
+  email           String?
+  specialty       String
+  consultationFee Int
+  active          Boolean         @default(true)
+  organisationId  String
+  organisation    Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  availability    Availability[]
+  holidays        DoctorHoliday[]
+  appointments    Appointment[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([organisationId])
+}
+
+model Patient {
+  id             String        @id @default(cuid())
+  name           String
+  email          String?
+  phone          String?
+  dateOfBirth    DateTime?
+  importedFrom   String?
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  appointments   Appointment[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organisationId])
+  @@index([organisationId, email])
+}
+
+model BusinessHour {
+  id       String  @id @default(cuid())
+  weekday  Int
+  opensAt  String
+  closesAt String
+  isOpen   Boolean @default(true)
+  clinicId String
+  clinic   Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, weekday])
+}
+
+model Availability {
+  id       String  @id @default(cuid())
+  weekday  Int
+  startsAt String
+  endsAt   String
+  isActive Boolean @default(true)
+  doctorId String
+  doctor   Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, weekday, startsAt])
+}
+
+model DoctorHoliday {
+  id       String   @id @default(cuid())
+  startsAt DateTime
+  endsAt   DateTime
+  reason   String?
+  doctorId String
+  doctor   Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, startsAt])
+}
+
+model Appointment {
+  id             String              @id @default(cuid())
+  startsAt       DateTime
+  endsAt         DateTime
+  reason         String?
+  status         String              @default("CONFIRMED")
+  isPriority     Boolean             @default(false)
+  followUpAt     DateTime?
+  oneTimeVisit   Boolean?
+  organisationId String
+  doctorId       String
+  patientId      String
+  organisation   Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  doctor         Doctor              @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  patient        Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  payment        AppointmentPayment?
+  visitNote      VisitNote?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([organisationId, startsAt])
+  @@index([doctorId, startsAt])
+  @@index([patientId])
+  @@index([status, isPriority])
+}
+
+model AppointmentPayment {
+  id            String      @id @default(cuid())
+  amount        Int
+  currency      String      @default("USD")
+  status        String      @default("PENDING")
+  providerId    String?     @unique
+  paidAt        DateTime?
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model VisitNote {
+  id            String      @id @default(cuid())
+  notes         String?
+  outcome       String?
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 }

@@ -14,9 +14,17 @@ export const ORG_ADMIN_ENTITIES = [
 
 export const ORG_NOTE_ENTITY = "note" as const;
 
+export const ORG_CLINIC_ENTITIES = [
+  "clinic",
+  "doctor",
+  "patient",
+  "appointment",
+] as const;
+
 export const ORG_PERMISSION_ENTITIES = [
   ...ORG_ADMIN_ENTITIES,
   ORG_NOTE_ENTITY,
+  ...ORG_CLINIC_ENTITIES,
 ] as const;
 
 export const ORG_PERMISSION_ACTIONS = [
@@ -100,6 +108,17 @@ export async function ensureOrganisationPermissions() {
     }
   }
 
+  for (const entity of ORG_CLINIC_ENTITIES) {
+    for (const action of ORG_PERMISSION_ACTIONS) {
+      specs.push({
+        action,
+        entity,
+        access: "any",
+        description: `Clinic ${action} ${entity}`,
+      });
+    }
+  }
+
   return Promise.all(
     specs.map((spec) =>
       prisma.permission.upsert({
@@ -137,7 +156,17 @@ async function createOrganisationRolesInTx(
       (permission) =>
         (permission.action === "read" &&
           (permission.entity === "organisation" ||
-            permission.entity === "member") &&
+            permission.entity === "member" ||
+            permission.entity === "clinic" ||
+            permission.entity === "doctor" ||
+            permission.entity === "patient" ||
+            permission.entity === "appointment") &&
+          permission.access === "any") ||
+        (permission.entity === "appointment" &&
+          permission.action === "update" &&
+          permission.access === "any") ||
+        (permission.entity === "patient" &&
+          (permission.action === "create" || permission.action === "update") &&
           permission.access === "any") ||
         (permission.entity === ORG_NOTE_ENTITY && permission.access === "own")
     )
@@ -209,6 +238,28 @@ export async function ensureOrganisationRolesForOrganisation(
     data: {
       permissions: {
         connect: permissions.map((permission) => ({ id: permission.id })),
+      },
+    },
+  });
+
+  const memberClinicPermissions = permissions.filter(
+    (permission) =>
+      (permission.action === "read" &&
+        (permission.entity === "clinic" ||
+          permission.entity === "doctor" ||
+          permission.entity === "patient" ||
+          permission.entity === "appointment")) ||
+      (permission.entity === "appointment" && permission.action === "update") ||
+      (permission.entity === "patient" &&
+        (permission.action === "create" || permission.action === "update"))
+  );
+  await prisma.role.update({
+    where: { id: roles.memberRole.id },
+    data: {
+      permissions: {
+        connect: memberClinicPermissions.map((permission) => ({
+          id: permission.id,
+        })),
       },
     },
   });

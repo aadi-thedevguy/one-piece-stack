@@ -60,6 +60,15 @@ export function UserDropdown() {
               <span>{t("common.profile")}</span>
             </Link>
           </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link
+              className="flex items-center gap-2"
+              prefetch="intent"
+              to="/dashboard"
+            >
+              <span>{t("nav.dashboard")}</span>
+            </Link>
+          </DropdownMenuItem>
           <DropdownMenuItem
             asChild
             // this prevents the menu from closing before the form submission is completed

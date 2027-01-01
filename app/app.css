@@ -17,8 +17,8 @@
   --popover: oklch(100% 0 0);
   --popover-foreground: oklch(13.71% 0.036 258.53);
 
-  --primary: oklch(20.79% 0.0399 265.73);
-  --primary-foreground: oklch(98.38% 0.0035 247.86);
+  --primary: oklch(45.2% 0.11 163);
+  --primary-foreground: oklch(98.4% 0.02 163);
 
   --secondary: oklch(86.48% 0.0153 248);
   --secondary-foreground: oklch(20.79% 0.0399 265.73);
@@ -38,7 +38,7 @@
   /* prefixed with foreground because it should look good on the background */
   --foreground-destructive: oklch(51.46% 0.1979 16.57);
 
-  --ring: oklch(71.07% 0.0351 256.79);
+  --ring: oklch(52% 0.12 163);
 
   --chart-1: oklch(0.42 0.045 250);
   --chart-2: oklch(0.55 0.055 200);
@@ -57,8 +57,8 @@
   --popover: oklch(13.71% 0.036 258.53);
   --popover-foreground: oklch(98.38% 0.0035 247.86);
 
-  --primary: oklch(98.38% 0.0035 247.86);
-  --primary-foreground: oklch(20.79% 0.0399 265.73);
+  --primary: oklch(76% 0.12 163);
+  --primary-foreground: oklch(22% 0.05 163);
 
   --secondary: oklch(34.74% 0.0295 260.13);
   --secondary-foreground: oklch(98.38% 0.0035 247.86);

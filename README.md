@@ -1,4 +1,6 @@
-# One Piece Stack
+# CareFlow on One Piece Stack
+
+CareFlow clinic workflows run on One Piece Stack. Organisations, admin, roles, permissions, billing, and the MCP server come from the starter. Clinic onboarding, patient import, doctor schedules, booking, advance payments, the clinic dashboard, visit completion, and follow-ups are app-specific.
 
 Production-ready SaaS Starter Kit with emphasis on Security and Scale so YOU can focus on your product and customers
 (inspired by Epic Stack)

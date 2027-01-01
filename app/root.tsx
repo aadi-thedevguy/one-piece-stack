@@ -54,7 +54,7 @@ export const links: Route.LinksFunction = () =>
   ].filter(Boolean);
 
 export const meta: Route.MetaFunction = () => [
-  { title: "One Piece Stack" },
+  { title: "CareFlow" },
   { name: "description", content: "" },
   {
     property: "og:site",

@@ -1,4 +1,4 @@
-import { Menu, MonitorCloud, X } from "lucide-react";
+import { HeartPulse, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
@@ -90,7 +90,9 @@ export default function Navbar({ children }: { children: React.ReactNode }) {
                 role="dialog"
               >
                 <div className="flex items-center justify-between border-border border-b pb-4">
-                  <MonitorCloud className="size-8 text-primary" />
+                  <span className="flex size-9 items-center justify-center rounded-xl bg-emerald-700 text-white">
+                    <HeartPulse className="size-5" />
+                  </span>
                   <Button
                     aria-label="Close navigation menu"
                     onClick={() => {
@@ -133,6 +135,22 @@ export default function Navbar({ children }: { children: React.ReactNode }) {
                   >
                     {t("nav.contact")}
                   </Link>
+                  <Link
+                    aria-label={t("nav.book")}
+                    className="rounded-md px-3 py-2.5 font-medium text-base transition-colors hover:bg-muted"
+                    onClick={closeMenu}
+                    to="/book"
+                  >
+                    {t("nav.book")}
+                  </Link>
+                  <Link
+                    aria-label={t("nav.dashboard")}
+                    className="rounded-md px-3 py-2.5 font-medium text-base transition-colors hover:bg-muted"
+                    onClick={closeMenu}
+                    to="/dashboard"
+                  >
+                    {t("nav.dashboard")}
+                  </Link>
                 </nav>
               </div>
             </div>,
@@ -160,6 +178,20 @@ export default function Navbar({ children }: { children: React.ReactNode }) {
           to="/contact"
         >
           {t("nav.contact")}
+        </Link>
+        <Link
+          aria-label={t("nav.book")}
+          className={buttonVariants({ variant: "link" })}
+          to="/book"
+        >
+          {t("nav.book")}
+        </Link>
+        <Link
+          aria-label={t("nav.dashboard")}
+          className={buttonVariants({ variant: "link" })}
+          to="/dashboard"
+        >
+          {t("nav.dashboard")}
         </Link>
       </nav>
       <div className="flex grow items-center justify-end gap-4">{children}</div>

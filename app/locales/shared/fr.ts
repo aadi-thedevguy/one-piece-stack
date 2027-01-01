@@ -3,6 +3,8 @@ export const sharedFr = {
   "nav.pricing": "Tarifs",
   "nav.login": "Connexion",
   "nav.contact": "Contact",
+  "nav.book": "Prendre rendez-vous",
+  "nav.dashboard": "Tableau clinique",
   "nav.language": "Langue",
   "common.profile": "Profil",
   "common.logout": "Déconnexion",

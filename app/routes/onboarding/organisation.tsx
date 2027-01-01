@@ -48,7 +48,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   ]);
 
   if (membership) {
-    throw redirect(`/organisation/${membership.organisation.slug}/dashboard`);
+    throw redirect("/onboarding/clinic");
   }
 
   const pendingInvite = await findActivePendingInviteForEmail(user.email);
@@ -78,9 +78,7 @@ export async function action({ request }: Route.ActionArgs) {
   ]);
 
   if (existingMembership) {
-    return redirect(
-      `/organisation/${existingMembership.organisation.slug}/dashboard`
-    );
+    return redirect("/onboarding/clinic");
   }
 
   if (pendingInvite) {
@@ -174,7 +172,7 @@ export async function action({ request }: Route.ActionArgs) {
     userRole: "owner",
   });
 
-  return redirectWithToast(`/organisation/${organisation.slug}/dashboard`, {
+  return redirectWithToast("/onboarding/clinic", {
     type: "success",
     title: "Organisation created",
     description: `${organisation.name} is ready on a 15-day Free Trial (3 seats).`,
