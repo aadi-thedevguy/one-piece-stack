@@ -1,9 +1,12 @@
 import { data } from "react-router";
 import { requireUserId } from "~/lib/auth/auth.server";
-import { importPatientsForOrganisation } from "~/lib/clinic.server";
+import {
+  clinicHasPermission,
+  getClinicMembershipForUser,
+  importPatientsForOrganisation,
+} from "~/lib/clinic.server";
 import { MAX_PATIENT_CSV_BYTES } from "~/lib/clinic-csv";
 import { validateCSRF } from "~/lib/csrf.server";
-import { prisma } from "~/lib/db.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
 import type { Route } from "./+types/patients.import";
 
@@ -24,11 +27,13 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
-  const membership = await prisma.organisationMember.findUnique({
-    where: { userId },
-    select: { organisationId: true },
-  });
-  if (!membership) {
+  const membership = await getClinicMembershipForUser(userId);
+  if (
+    !(
+      membership?.clinic.onboardingDone &&
+      clinicHasPermission(membership, "create:patient:any")
+    )
+  ) {
     return data(
       { error: "You are not allowed to import patients." },
       { status: 403 }

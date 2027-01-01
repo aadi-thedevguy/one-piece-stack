@@ -1,25 +1,33 @@
 import { data } from "react-router";
 import { isAppointmentStatus } from "~/lib/clinic";
+import { clinicHasPermission } from "~/lib/clinic.server";
 import { prisma } from "~/lib/db.server";
+import type { OrgPermissionString } from "~/lib/organisation.server";
 
-const OWNER_ONLY_INTENTS = new Set([
-  "create-doctor",
-  "update-doctor",
-  "delete-doctor",
-  "create-availability",
-  "delete-availability",
-  "update-appointment",
-  "delete-patient",
-]);
+const INTENT_PERMISSIONS: Record<string, OrgPermissionString> = {
+  "create-doctor": "create:doctor:any",
+  "update-doctor": "update:doctor:any",
+  "delete-doctor": "delete:doctor:any",
+  "create-availability": "update:doctor:any",
+  "delete-availability": "update:doctor:any",
+  "create-patient": "create:patient:any",
+  "update-patient": "update:patient:any",
+  "delete-patient": "delete:patient:any",
+  "update-appointment": "update:appointment:any",
+};
 
 export function assertClinicDataWriteAccess({
   intent,
-  isOwner,
+  permissions,
 }: {
   intent: string;
-  isOwner: boolean;
+  permissions: Array<{ action: string; entity: string; access: string }>;
 }) {
-  if (OWNER_ONLY_INTENTS.has(intent) && !isOwner) {
+  const required = INTENT_PERMISSIONS[intent];
+  if (!required) {
+    throw new Response("Clinic access denied", { status: 403 });
+  }
+  if (!clinicHasPermission({ permissions }, required)) {
     throw new Response("Clinic access denied", { status: 403 });
   }
 }

@@ -2,7 +2,15 @@ import { createId } from "@paralleldrive/cuid2";
 import { PLANS, PRICING_PLANS } from "~/constants/index";
 import { getDefaultTrialEndDate } from "~/lib/billing.server";
 import { prisma } from "~/lib/db.server";
-import { ORG_ROLE_MEMBER, ORG_ROLE_OWNER } from "~/lib/organisation";
+import {
+  ORG_CLINIC_ROLES,
+  ORG_ROLE_COMPOUNDER,
+  ORG_ROLE_JUNIOR_DOCTOR,
+  ORG_ROLE_MEMBER,
+  ORG_ROLE_OWNER,
+  ORG_ROLE_RECEPTIONIST,
+  ORG_ROLE_SENIOR_DOCTOR,
+} from "~/lib/organisation";
 
 export const ORG_ADMIN_ENTITIES = [
   "organisation",
@@ -19,7 +27,64 @@ export const ORG_CLINIC_ENTITIES = [
   "doctor",
   "patient",
   "appointment",
+  "waiver",
 ] as const;
+
+const CLINIC_ROLE_PERMISSION_KEYS = {
+  [ORG_ROLE_RECEPTIONIST]: [
+    "read:clinic",
+    "read:doctor",
+    "read:patient",
+    "create:patient",
+    "update:patient",
+    "read:appointment",
+    "create:appointment",
+    "read:waiver",
+  ],
+  [ORG_ROLE_COMPOUNDER]: [
+    "read:clinic",
+    "read:doctor",
+    "read:patient",
+    "update:patient",
+    "read:appointment",
+    "read:waiver",
+  ],
+  [ORG_ROLE_JUNIOR_DOCTOR]: [
+    "read:clinic",
+    "read:doctor",
+    "read:patient",
+    "read:appointment",
+    "update:appointment",
+    "read:waiver",
+    "create:waiver",
+  ],
+  [ORG_ROLE_SENIOR_DOCTOR]: [
+    "read:clinic",
+    "read:doctor",
+    "create:doctor",
+    "update:doctor",
+    "read:patient",
+    "create:patient",
+    "update:patient",
+    "read:appointment",
+    "create:appointment",
+    "update:appointment",
+    "read:waiver",
+    "create:waiver",
+    "update:waiver",
+  ],
+} as const;
+
+const CLINIC_ROLE_DESCRIPTIONS = {
+  [ORG_ROLE_RECEPTIONIST]:
+    "Front desk: import and update patients, book appointments, view waivers",
+  [ORG_ROLE_COMPOUNDER]:
+    "Dispensing support: view visits and update patient records",
+  [ORG_ROLE_JUNIOR_DOCTOR]:
+    "Sees patients, completes visits, and sends waivers for signature",
+  [ORG_ROLE_SENIOR_DOCTOR]:
+    "Books visits, manages doctors and patients, edits the waiver template",
+} as const;
 
 export const ORG_PERMISSION_ENTITIES = [
   ...ORG_ADMIN_ENTITIES,
@@ -160,7 +225,8 @@ async function createOrganisationRolesInTx(
             permission.entity === "clinic" ||
             permission.entity === "doctor" ||
             permission.entity === "patient" ||
-            permission.entity === "appointment") &&
+            permission.entity === "appointment" ||
+            permission.entity === "waiver") &&
           permission.access === "any") ||
         (permission.entity === "appointment" &&
           permission.action === "update" &&
@@ -171,6 +237,17 @@ async function createOrganisationRolesInTx(
         (permission.entity === ORG_NOTE_ENTITY && permission.access === "own")
     )
     .map((permission) => ({ id: permission.id }));
+
+  const clinicPermissionIds = (roleName: (typeof ORG_CLINIC_ROLES)[number]) => {
+    const allowed = new Set<string>(CLINIC_ROLE_PERMISSION_KEYS[roleName]);
+    return permissions
+      .filter(
+        (permission) =>
+          permission.access === "any" &&
+          allowed.has(`${permission.action}:${permission.entity}`)
+      )
+      .map((permission) => ({ id: permission.id }));
+  };
 
   const roleSpecs = [
     {
@@ -183,6 +260,11 @@ async function createOrganisationRolesInTx(
       description: "Standard organisation member with own note permissions",
       permissionIds: memberPermissionIds,
     },
+    ...ORG_CLINIC_ROLES.map((roleName) => ({
+      name: roleName,
+      description: CLINIC_ROLE_DESCRIPTIONS[roleName],
+      permissionIds: clinicPermissionIds(roleName),
+    })),
   ];
 
   const ensureRole = async ({
@@ -213,9 +295,14 @@ async function createOrganisationRolesInTx(
     });
   };
 
-  const [ownerRole, memberRole] = await Promise.all(roleSpecs.map(ensureRole));
+  const createdRoles = await Promise.all(roleSpecs.map(ensureRole));
+  const ownerRole = createdRoles.find((role) => role.name === ORG_ROLE_OWNER);
+  const memberRole = createdRoles.find((role) => role.name === ORG_ROLE_MEMBER);
+  if (!(ownerRole && memberRole)) {
+    throw new Error("Organisation owner and member roles are required.");
+  }
 
-  return { ownerRole, memberRole };
+  return { ownerRole, memberRole, roles: createdRoles };
 }
 
 /**
@@ -251,7 +338,8 @@ export async function ensureOrganisationRolesForOrganisation(
           permission.entity === "appointment")) ||
       (permission.entity === "appointment" && permission.action === "update") ||
       (permission.entity === "patient" &&
-        (permission.action === "create" || permission.action === "update"))
+        (permission.action === "create" || permission.action === "update")) ||
+      (permission.entity === "waiver" && permission.action === "read")
   );
   await prisma.role.update({
     where: { id: roles.memberRole.id },
@@ -263,6 +351,31 @@ export async function ensureOrganisationRolesForOrganisation(
       },
     },
   });
+
+  await Promise.all(
+    ORG_CLINIC_ROLES.map((roleName) => {
+      const role = roles.roles.find((item) => item.name === roleName);
+      if (!role) {
+        return Promise.resolve();
+      }
+      const allowed = new Set<string>(CLINIC_ROLE_PERMISSION_KEYS[roleName]);
+      const rolePermissions = permissions.filter(
+        (permission) =>
+          permission.access === "any" &&
+          allowed.has(`${permission.action}:${permission.entity}`)
+      );
+      return prisma.role.update({
+        where: { id: role.id },
+        data: {
+          permissions: {
+            connect: rolePermissions.map((permission) => ({
+              id: permission.id,
+            })),
+          },
+        },
+      });
+    })
+  );
 
   return roles;
 }

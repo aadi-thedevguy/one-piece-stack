@@ -19,6 +19,9 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { formatDisplayTime, initialsForName } from "~/lib/clinic";
 import {
+  bookExistingPatientAppointment,
+  clinicHasPermission,
+  listClinicBookingSlots,
   requireCompletedClinic,
   updateAppointmentStatus,
 } from "~/lib/clinic.server";
@@ -125,6 +128,18 @@ export async function loader({ request }: Route.LoaderArgs) {
   const totalAppointments = await prisma.appointment.count({
     where: { organisationId: membership.organisationId },
   });
+  const canBook = clinicHasPermission(membership, "create:appointment:any");
+  const [patients, bookingSlots] = await Promise.all([
+    prisma.patient.findMany({
+      where: { organisationId: membership.organisationId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+      take: 80,
+    }),
+    canBook
+      ? listClinicBookingSlots(membership.organisationId)
+      : Promise.resolve([]),
+  ]);
 
   const weekday = startOfToday.getDay();
   const doctorAvailability = doctors.map((doctor) => {
@@ -167,6 +182,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     clinicSlug: membership.organisation.slug,
     clinic: membership.clinic,
     isOwner: membership.isOwner,
+    roleName: membership.roleName,
+    canImport: clinicHasPermission(membership, "create:patient:any"),
+    canBook,
+    canUpdateVisit: clinicHasPermission(membership, "update:appointment:any"),
+    canSendWaiver: clinicHasPermission(membership, "create:waiver:any"),
+    canReadWaiver: clinicHasPermission(membership, "read:waiver:any"),
+    canAddHoliday: clinicHasPermission(membership, "update:clinic:any"),
+    patients,
+    bookingSlots,
     stats: {
       todayAppointments,
       monthPatients,
@@ -205,6 +229,97 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
+async function updateVisitFromDashboard({
+  appointmentId,
+  formData,
+  intent,
+  organisationId,
+}: {
+  appointmentId: string;
+  formData: FormData;
+  intent: string;
+  organisationId: string;
+}) {
+  if (intent === "start-visit") {
+    await updateAppointmentStatus({
+      appointmentId,
+      organisationId,
+      status: "IN_SESSION",
+    });
+    return;
+  }
+  if (intent === "complete-one-time") {
+    await updateAppointmentStatus({
+      appointmentId,
+      organisationId,
+      status: "COMPLETED",
+      oneTimeVisit: true,
+      outcome: "one-time",
+    });
+    return;
+  }
+  const followUpAtValue = String(formData.get("followUpAt") || "");
+  await updateAppointmentStatus({
+    appointmentId,
+    organisationId,
+    status: "COMPLETED",
+    oneTimeVisit: false,
+    followUpAt: followUpAtValue ? new Date(followUpAtValue) : new Date(),
+    outcome: "follow-up",
+  });
+}
+
+async function addClinicHoliday({
+  formData,
+  organisationId,
+}: {
+  formData: FormData;
+  organisationId: string;
+}) {
+  const doctorId = String(formData.get("doctorId") || "");
+  const doctor = await prisma.doctor.findFirst({
+    where: { id: doctorId, organisationId },
+    select: { id: true },
+  });
+  if (!doctor) {
+    return data(
+      { error: "Choose a doctor from this clinic." },
+      { status: 400 }
+    );
+  }
+  await prisma.doctorHoliday.create({
+    data: {
+      doctorId,
+      startsAt: new Date(String(formData.get("startsAt"))),
+      endsAt: new Date(String(formData.get("endsAt"))),
+      reason: String(formData.get("reason") || "") || null,
+    },
+  });
+  return null;
+}
+
+async function bookAppointmentFromDashboard({
+  formData,
+  membership,
+}: {
+  formData: FormData;
+  membership: Awaited<ReturnType<typeof requireCompletedClinic>>;
+}) {
+  if (!clinicHasPermission(membership, "create:appointment:any")) {
+    return data({ error: "You cannot book appointments." }, { status: 403 });
+  }
+  const [doctorId, date, time] = String(formData.get("slot") || "").split("|");
+  await bookExistingPatientAppointment({
+    organisationId: membership.organisationId,
+    patientId: String(formData.get("patientId") || ""),
+    doctorId: doctorId || "",
+    date: date || "",
+    time: time || "",
+    reason: String(formData.get("reason") || "") || undefined,
+  });
+  return null;
+}
+
 export async function action({ request }: Route.ActionArgs) {
   const membership = await requireCompletedClinic(request);
   const formData = await request.formData();
@@ -212,58 +327,48 @@ export async function action({ request }: Route.ActionArgs) {
   checkHoneypot(formData);
   const intent = String(formData.get("intent") || "");
   const appointmentId = String(formData.get("appointmentId") || "");
+  const visitIntents = new Set([
+    "start-visit",
+    "complete-one-time",
+    "complete-follow-up",
+  ]);
 
   try {
-    if (intent === "start-visit") {
-      await updateAppointmentStatus({
-        appointmentId,
-        organisationId: membership.organisationId,
-        status: "IN_SESSION",
-      });
-    } else if (intent === "complete-one-time") {
-      await updateAppointmentStatus({
-        appointmentId,
-        organisationId: membership.organisationId,
-        status: "COMPLETED",
-        oneTimeVisit: true,
-        outcome: "one-time",
-      });
-    } else if (intent === "complete-follow-up") {
-      const followUpAtValue = String(formData.get("followUpAt") || "");
-      await updateAppointmentStatus({
-        appointmentId,
-        organisationId: membership.organisationId,
-        status: "COMPLETED",
-        oneTimeVisit: false,
-        followUpAt: followUpAtValue ? new Date(followUpAtValue) : new Date(),
-        outcome: "follow-up",
-      });
-    } else if (intent === "add-holiday") {
-      if (!membership.isOwner) {
+    if (visitIntents.has(intent)) {
+      if (!clinicHasPermission(membership, "update:appointment:any")) {
         return data(
-          { error: "Only the clinic owner can add holidays." },
+          { error: "You cannot update clinic visits." },
           { status: 403 }
         );
       }
-      const doctorId = String(formData.get("doctorId") || "");
-      const doctor = await prisma.doctor.findFirst({
-        where: { id: doctorId, organisationId: membership.organisationId },
-        select: { id: true },
+      await updateVisitFromDashboard({
+        appointmentId,
+        formData,
+        intent,
+        organisationId: membership.organisationId,
       });
-      if (!doctor) {
+    } else if (intent === "book-appointment") {
+      const bookingError = await bookAppointmentFromDashboard({
+        formData,
+        membership,
+      });
+      if (bookingError) {
+        return bookingError;
+      }
+    } else if (intent === "add-holiday") {
+      if (!clinicHasPermission(membership, "update:clinic:any")) {
         return data(
-          { error: "Choose a doctor from this clinic." },
-          { status: 400 }
+          { error: "Only staff who can update the clinic can add holidays." },
+          { status: 403 }
         );
       }
-      await prisma.doctorHoliday.create({
-        data: {
-          doctorId,
-          startsAt: new Date(String(formData.get("startsAt"))),
-          endsAt: new Date(String(formData.get("endsAt"))),
-          reason: String(formData.get("reason") || "") || null,
-        },
+      const holidayError = await addClinicHoliday({
+        formData,
+        organisationId: membership.organisationId,
       });
+      if (holidayError) {
+        return holidayError;
+      }
     }
   } catch (error) {
     const message =
@@ -311,11 +416,27 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
               Edit clinic data
             </Link>
             <Link
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-700 px-4 font-medium text-sm text-white"
-              to={`/book/${loaderData.clinicSlug}`}
+              className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+              to="/clinic/roles"
             >
-              <CalendarDays className="size-4" /> New appointment
+              Roles
             </Link>
+            {loaderData.canReadWaiver ? (
+              <Link
+                className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+                to="/clinic/waivers"
+              >
+                Waivers
+              </Link>
+            ) : null}
+            {loaderData.canBook ? (
+              <Link
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-700 px-4 font-medium text-sm text-white"
+                to={`/book/${loaderData.clinicSlug}`}
+              >
+                <CalendarDays className="size-4" /> New appointment
+              </Link>
+            ) : null}
           </div>
         </div>
 
@@ -413,11 +534,72 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
           </section>
         </div>
 
-        <div className="mt-6">
-          <PatientImport />
-        </div>
+        {loaderData.canBook ? (
+          <section className="mt-6 rounded-2xl border bg-background p-5">
+            <h2 className="font-semibold">Book appointment</h2>
+            <p className="mt-1 text-muted-foreground text-sm">
+              Reception and senior doctors can book an existing patient into an
+              open slot.
+            </p>
+            <Form className="mt-4 grid gap-3 sm:grid-cols-5" method="post">
+              <AuthenticityTokenInput />
+              <HoneypotInputs />
+              <input name="intent" type="hidden" value="book-appointment" />
+              <div className="grid gap-2">
+                <Label htmlFor="book-patient">Patient</Label>
+                <select
+                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                  id="book-patient"
+                  name="patientId"
+                  required
+                >
+                  {loaderData.patients.map((patient) => (
+                    <option key={patient.id} value={patient.id}>
+                      {patient.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="book-slot">Open slot</Label>
+                <select
+                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                  id="book-slot"
+                  name="slot"
+                  required
+                >
+                  {loaderData.bookingSlots.map((slot) => (
+                    <option
+                      key={`${slot.doctorId}-${slot.date}-${slot.time}`}
+                      value={`${slot.doctorId}|${slot.date}|${slot.time}`}
+                    >
+                      {slot.date} {slot.time} · {slot.doctorName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="book-reason">Reason</Label>
+                <Input
+                  id="book-reason"
+                  name="reason"
+                  placeholder="Consultation"
+                />
+              </div>
+              <div className="self-end">
+                <Button type="submit">Book visit</Button>
+              </div>
+            </Form>
+          </section>
+        ) : null}
 
-        {loaderData.isOwner ? (
+        {loaderData.canImport ? (
+          <div className="mt-6">
+            <PatientImport />
+          </div>
+        ) : null}
+
+        {loaderData.canAddHoliday ? (
           <section className="mt-6 rounded-2xl border bg-background p-5">
             <div className="mb-4 flex items-center gap-2">
               <CalendarOff className="size-4" />
@@ -511,7 +693,8 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                   <p className="text-muted-foreground text-xs">{item.status}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {item.status === "CONFIRMED" || item.status === "WAITING" ? (
+                  {loaderData.canUpdateVisit &&
+                  (item.status === "CONFIRMED" || item.status === "WAITING") ? (
                     <Form method="post">
                       <AuthenticityTokenInput />
                       <HoneypotInputs />
@@ -526,7 +709,17 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                       </Button>
                     </Form>
                   ) : null}
-                  {item.status === "IN_SESSION" ? (
+                  {loaderData.canSendWaiver &&
+                  (item.status === "IN_SESSION" ||
+                    item.status === "CONFIRMED") ? (
+                    <Link
+                      className="inline-flex h-8 items-center rounded-md border px-3 text-sm"
+                      to={`/clinic/waivers?appointmentId=${item.id}`}
+                    >
+                      Send waiver
+                    </Link>
+                  ) : null}
+                  {loaderData.canUpdateVisit && item.status === "IN_SESSION" ? (
                     <>
                       <Form method="post">
                         <AuthenticityTokenInput />

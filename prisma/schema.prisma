@@ -28,6 +28,7 @@ model User {
   connections Connection[]
   passkey     Passkey[]
   apiTokens   ApiToken[]
+  sentWaivers WaiverRequest[]
   customerId   String?       @unique
   subscription Subscription?
   events       Event[]
@@ -238,10 +239,12 @@ model Organisation {
   invites      OrganisationInvite[]
   primaryUsers User[]               @relation("UserPrimaryOrganisation")
   events       Event[]
-  clinic       Clinic?
-  doctors      Doctor[]
-  patients     Patient[]
-  appointments Appointment[]
+  clinic          Clinic?
+  doctors         Doctor[]
+  patients        Patient[]
+  appointments    Appointment[]
+  waiverTemplate  WaiverTemplate?
+  waiverRequests  WaiverRequest[]
 }
 
 model OrganisationMember {
@@ -437,6 +440,7 @@ model Patient {
   organisationId String
   organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   appointments   Appointment[]
+  waiverRequests WaiverRequest[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -496,6 +500,7 @@ model Appointment {
   patient        Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
   payment        AppointmentPayment?
   visitNote      VisitNote?
+  waiverRequests WaiverRequest[]
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
@@ -526,4 +531,44 @@ model VisitNote {
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
+}
+
+model WaiverTemplate {
+  id             String       @id @default(cuid())
+  title          String
+  body           String
+  organisationId String       @unique
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model WaiverRequest {
+  id             String        @id @default(cuid())
+  title          String
+  body           String
+  status         String        @default("SENT")
+  tokenHash      String        @unique
+  tokenPrefix    String
+  expiresAt      DateTime
+  patientName    String
+  patientAge     Int?
+  dateOfBirth    DateTime?
+  signaturePng   Bytes?
+  signedAt       DateTime?
+  organisationId String
+  patientId      String
+  appointmentId  String?
+  sentById       String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  patient        Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  appointment    Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  sentBy         User          @relation(fields: [sentById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organisationId, createdAt])
+  @@index([patientId])
+  @@index([appointmentId])
+  @@index([sentById])
 }

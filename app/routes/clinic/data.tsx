@@ -12,7 +12,10 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
-import { requireCompletedClinic } from "~/lib/clinic.server";
+import {
+  clinicHasPermission,
+  requireCompletedClinic,
+} from "~/lib/clinic.server";
 import {
   assertClinicDataWriteAccess,
   handleClinicDataIntent,
@@ -59,7 +62,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     doctors,
     patients,
     appointments,
-    canWrite: membership.isOwner,
+    canManageDoctors: clinicHasPermission(membership, "create:doctor:any"),
+    canDeleteDoctors: clinicHasPermission(membership, "delete:doctor:any"),
+    canEditAvailability: clinicHasPermission(membership, "update:doctor:any"),
+    canCreatePatient: clinicHasPermission(membership, "create:patient:any"),
+    canDeletePatient: clinicHasPermission(membership, "delete:patient:any"),
+    canUpdateAppointment: clinicHasPermission(
+      membership,
+      "update:appointment:any"
+    ),
   };
 }
 
@@ -69,7 +80,7 @@ export async function action({ request }: Route.ActionArgs) {
   await validateCSRF(formData, request.headers);
   checkHoneypot(formData);
   const intent = String(formData.get("intent"));
-  assertClinicDataWriteAccess({ intent, isOwner: membership.isOwner });
+  assertClinicDataWriteAccess({ intent, permissions: membership.permissions });
   const result = await handleClinicDataIntent({
     formData,
     organisationId: membership.organisationId,
@@ -81,8 +92,18 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
-  const { clinic, doctors, patients, appointments, canWrite } =
-    useLoaderData<typeof loader>();
+  const {
+    clinic,
+    doctors,
+    patients,
+    appointments,
+    canManageDoctors,
+    canDeleteDoctors,
+    canEditAvailability,
+    canCreatePatient,
+    canDeletePatient,
+    canUpdateAppointment,
+  } = useLoaderData<typeof loader>();
   return (
     <main className="container mx-auto grid gap-8 py-10">
       <div>
@@ -103,7 +124,7 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
       ) : null}
       <section className="grid gap-4 rounded-xl border bg-card p-5">
         <h2 className="font-semibold text-xl">Add doctor</h2>
-        {canWrite ? (
+        {canManageDoctors ? (
           <Form className="grid gap-3 sm:grid-cols-4" method="post">
             <AuthenticityTokenInput />
             <HoneypotInputs />
@@ -131,7 +152,7 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                 <TableCell>{doctor.specialty}</TableCell>
                 <TableCell>{doctor.consultationFee}</TableCell>
                 <TableCell>
-                  {canWrite ? (
+                  {canDeleteDoctors ? (
                     <Form method="post">
                       <AuthenticityTokenInput />
                       <HoneypotInputs />
@@ -154,7 +175,7 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
       </section>
       <section className="grid gap-4 rounded-xl border bg-card p-5">
         <h2 className="font-semibold text-xl">Doctor availability</h2>
-        {canWrite ? (
+        {canEditAvailability ? (
           <Form className="grid gap-3 sm:grid-cols-5" method="post">
             <AuthenticityTokenInput />
             <HoneypotInputs />
@@ -186,7 +207,7 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                 {doctor.name} · day {availability.weekday} ·{" "}
                 {availability.startsAt}–{availability.endsAt}
               </span>
-              {canWrite ? (
+              {canEditAvailability ? (
                 <Form method="post">
                   <AuthenticityTokenInput />
                   <HoneypotInputs />
@@ -207,15 +228,17 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
       </section>
       <section className="grid gap-4 rounded-xl border bg-card p-5">
         <h2 className="font-semibold text-xl">Add patient</h2>
-        <Form className="grid gap-3 sm:grid-cols-4" method="post">
-          <AuthenticityTokenInput />
-          <HoneypotInputs />
-          <input name="intent" type="hidden" value="create-patient" />
-          <Input name="name" placeholder="Patient name" required />
-          <Input name="email" placeholder="Email" type="email" />
-          <Input name="phone" placeholder="Phone" />
-          <Button type="submit">Add patient</Button>
-        </Form>
+        {canCreatePatient ? (
+          <Form className="grid gap-3 sm:grid-cols-4" method="post">
+            <AuthenticityTokenInput />
+            <HoneypotInputs />
+            <input name="intent" type="hidden" value="create-patient" />
+            <Input name="name" placeholder="Patient name" required />
+            <Input name="email" placeholder="Email" type="email" />
+            <Input name="phone" placeholder="Phone" />
+            <Button type="submit">Add patient</Button>
+          </Form>
+        ) : null}
         <Table>
           <TableHeader>
             <TableRow>
@@ -232,7 +255,7 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                 <TableCell>{patient.email ?? "—"}</TableCell>
                 <TableCell>{patient.phone ?? "—"}</TableCell>
                 <TableCell>
-                  {canWrite ? (
+                  {canDeletePatient ? (
                     <Form method="post">
                       <AuthenticityTokenInput />
                       <HoneypotInputs />
@@ -303,7 +326,9 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
               <p className="mb-2 text-muted-foreground text-sm">
                 {appointment.patient.name} · {appointment.doctor.name}
               </p>
-              {canWrite ? <Button type="submit">Save</Button> : null}
+              {canUpdateAppointment ? (
+                <Button type="submit">Save</Button>
+              ) : null}
             </div>
           </Form>
         ))}

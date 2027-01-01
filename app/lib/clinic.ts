@@ -80,3 +80,19 @@ export function formatMinutesAsTime(totalMinutes: number) {
 export function formatDisplayTime(date: Date) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+export function ageFromDateOfBirth(dateOfBirth: Date, on = new Date()) {
+  let age = on.getUTCFullYear() - dateOfBirth.getUTCFullYear();
+  const monthDelta = on.getUTCMonth() - dateOfBirth.getUTCMonth();
+  if (
+    monthDelta < 0 ||
+    (monthDelta === 0 && on.getUTCDate() < dateOfBirth.getUTCDate())
+  ) {
+    age -= 1;
+  }
+  return age;
+}
+
+export function formatDateOnly(date: Date) {
+  return date.toISOString().slice(0, 10);
+}

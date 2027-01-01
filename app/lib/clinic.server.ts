@@ -10,7 +10,10 @@ import {
 import { type ParsedPatientRow, parsePatientCsv } from "~/lib/clinic-csv";
 import { prisma } from "~/lib/db.server";
 import { ORG_ROLE_OWNER } from "~/lib/organisation";
-import { slugifyOrganisationName } from "~/lib/organisation.server";
+import {
+  type OrgPermissionString,
+  slugifyOrganisationName,
+} from "~/lib/organisation.server";
 
 const TEMPLATE_DOCTORS = [
   {
@@ -49,8 +52,22 @@ export interface ClinicMembershipContext {
   isOwner: boolean;
   organisation: { id: string; name: string; slug: string };
   organisationId: string;
+  permissions: Array<{ action: string; entity: string; access: string }>;
   roleName: string;
   userId: string;
+}
+
+export function clinicHasPermission(
+  membership: Pick<ClinicMembershipContext, "permissions">,
+  permission: OrgPermissionString
+) {
+  const [action, entity, access] = permission.split(":");
+  return membership.permissions.some(
+    (item) =>
+      item.action === action &&
+      item.entity === entity &&
+      (access ? item.access === access : item.access === "any")
+  );
 }
 
 export async function ensureClinicTypes() {
@@ -69,7 +86,14 @@ export async function getClinicMembershipForUser(userId: string) {
   const membership = await prisma.organisationMember.findUnique({
     where: { userId },
     select: {
-      role: { select: { name: true } },
+      role: {
+        select: {
+          name: true,
+          permissions: {
+            select: { action: true, entity: true, access: true },
+          },
+        },
+      },
       organisation: {
         select: {
           id: true,
@@ -103,8 +127,20 @@ export async function getClinicMembershipForUser(userId: string) {
     },
     clinic: membership.organisation.clinic,
     roleName: membership.role.name,
+    permissions: membership.role.permissions,
     isOwner: membership.role.name === ORG_ROLE_OWNER,
   } satisfies ClinicMembershipContext;
+}
+
+export async function requireClinicPermission(
+  request: Request,
+  permission: OrgPermissionString
+) {
+  const membership = await requireCompletedClinic(request);
+  if (!clinicHasPermission(membership, permission)) {
+    throw new Response("Clinic access denied", { status: 403 });
+  }
+  return membership;
 }
 
 export async function requireClinicMembership(request: Request) {
@@ -120,6 +156,9 @@ export async function requireCompletedClinic(request: Request) {
   const membership = await requireClinicMembership(request);
   if (!membership.clinic.onboardingDone) {
     throw redirect("/onboarding/clinic");
+  }
+  if (!clinicHasPermission(membership, "read:clinic:any")) {
+    throw new Response("Clinic access denied", { status: 403 });
   }
   return membership;
 }
@@ -594,6 +633,103 @@ export async function bookAppointment({
   });
 
   return appointment;
+}
+
+export async function listClinicBookingSlots(organisationId: string) {
+  const doctors = await prisma.doctor.findMany({
+    where: { organisationId, active: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
+  const dates = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() + index);
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+  });
+
+  const groups = await Promise.all(
+    doctors.flatMap((doctor) =>
+      dates.map(async (date) => {
+        const slots = await listAvailableSlots({
+          date: new Date(`${date}T00:00:00`),
+          doctorId: doctor.id,
+          organisationId,
+        });
+        return slots.map((slot) => ({
+          doctorId: doctor.id,
+          doctorName: doctor.name,
+          date,
+          time: slot.label,
+        }));
+      })
+    )
+  );
+  return groups.flat();
+}
+
+export async function bookExistingPatientAppointment({
+  date,
+  doctorId,
+  organisationId,
+  patientId,
+  reason,
+  time,
+}: {
+  date: string;
+  doctorId: string;
+  organisationId: string;
+  patientId: string;
+  reason?: string;
+  time: string;
+}) {
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, organisationId },
+    select: { id: true },
+  });
+  if (!patient) {
+    throw new Error("Choose a patient from this clinic.");
+  }
+
+  const doctor = await prisma.doctor.findFirst({
+    where: { id: doctorId, organisationId, active: true },
+  });
+  if (!doctor) {
+    throw new Error("That doctor is not available for booking.");
+  }
+
+  const day = new Date(`${date}T00:00:00`);
+  const slots = await listAvailableSlots({
+    date: day,
+    doctorId,
+    organisationId,
+  });
+  const slot = slots.find((item) => item.label === time);
+  if (!slot) {
+    throw new Error("That time is no longer available.");
+  }
+
+  return prisma.appointment.create({
+    data: {
+      organisationId,
+      doctorId,
+      patientId: patient.id,
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      reason: reason || "Consultation",
+      isPriority: false,
+      status: "CONFIRMED",
+      payment: {
+        create: {
+          amount: doctor.consultationFee,
+          currency: "USD",
+          status: "PENDING",
+        },
+      },
+    },
+    include: { doctor: true, patient: true, payment: true },
+  });
 }
 
 export async function getPublicAppointmentConfirmation({

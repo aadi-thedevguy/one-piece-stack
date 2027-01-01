@@ -35,6 +35,31 @@ function parseCsvRow(row: string): string[] {
   return values;
 }
 
+const isoDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function parseCsvDateOfBirth(value: string, rowNumber: number) {
+  const match = isoDatePattern.exec(value.trim());
+  if (!match) {
+    throw new Error(
+      `Row ${rowNumber} has an invalid date of birth. Use YYYY-MM-DD.`
+    );
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new Error(
+      `Row ${rowNumber} has an invalid date of birth. Use YYYY-MM-DD.`
+    );
+  }
+  return date;
+}
+
 export function parsePatientCsv(csv: string): ParsedPatientRow[] {
   const rows = csv
     .replace(bomPattern, "")
@@ -61,12 +86,15 @@ export function parsePatientCsv(csv: string): ParsedPatientRow[] {
     if (!record.name) {
       throw new Error(`Row ${index + 2} is missing a patient name.`);
     }
-    const dateOfBirthValue = record["date of birth"] || record.dateofbirth;
+    const dateOfBirthValue =
+      record["date of birth"] || record.dateofbirth || record.dob;
     return {
       name: record.name,
       email: record.email || null,
       phone: record.phone || null,
-      dateOfBirth: dateOfBirthValue ? new Date(dateOfBirthValue) : null,
+      dateOfBirth: dateOfBirthValue
+        ? parseCsvDateOfBirth(dateOfBirthValue, index + 2)
+        : null,
     };
   });
 }
