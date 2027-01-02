@@ -1,3 +1,4 @@
+import { loadClinicBrand } from "~/lib/clinic-brand.server";
 import { getWaiverByToken } from "~/lib/clinic-waiver.server";
 import {
   buildSignedWaiverPdf,
@@ -21,7 +22,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   const bytes = await buildSignedWaiverPdf({
     body: waiver.body,
-    clinicName: waiver.organisation.name,
+    brand: await loadClinicBrand(waiver.organisationId),
     patientAge: waiver.patientAge,
     patientName: waiver.patientName,
     signaturePng: waiver.signaturePng,

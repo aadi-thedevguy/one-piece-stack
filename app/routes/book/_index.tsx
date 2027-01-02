@@ -32,23 +32,41 @@ export default function BookIndex() {
             </p>
           ) : (
             clinics.map((clinic) => (
-              <Link
-                className="rounded-3xl border p-6 transition hover:bg-muted"
+              <article
+                className="rounded-3xl border p-6"
                 key={clinic.organisation.slug}
-                to={`/book/${clinic.organisation.slug}`}
               >
                 <p className="text-muted-foreground text-sm">
                   {clinic.type?.name ?? "Clinic"}
                 </p>
                 <h2 className="mt-1 font-semibold text-2xl">
-                  {clinic.organisation.name}
+                  <Link
+                    className="hover:underline"
+                    to={`/clinics/${clinic.organisation.slug}`}
+                  >
+                    {clinic.organisation.name}
+                  </Link>
                 </h2>
                 {clinic.address ? (
                   <p className="mt-2 flex items-center gap-2 text-muted-foreground text-sm">
                     <MapPin className="size-4" /> {clinic.address}
                   </p>
                 ) : null}
-              </Link>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Link
+                    className="clinic-action rounded-full border text-sm"
+                    to={`/clinics/${clinic.organisation.slug}`}
+                  >
+                    Clinic page
+                  </Link>
+                  <Link
+                    className="clinic-action rounded-full bg-emerald-700 text-sm text-white"
+                    to={`/book/${clinic.organisation.slug}`}
+                  >
+                    Book appointment
+                  </Link>
+                </div>
+              </article>
             ))
           )}
         </div>

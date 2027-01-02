@@ -1,4 +1,5 @@
 import { requireClinicPermission } from "~/lib/clinic.server";
+import { loadClinicBrand } from "~/lib/clinic-brand.server";
 import {
   journeyAccessWhere,
   summarizeJourneyBill,
@@ -25,13 +26,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   if (!journey) {
     throw new Response("Journey not found", { status: 404 });
   }
-  const bytes =
-    journey.invoicePdf ??
-    (await buildJourneyInvoicePdf({
-      bill: summarizeJourneyBill(journey),
-      clinicName: journey.organisation.name,
-      journey,
-    }));
+  const bytes = await buildJourneyInvoicePdf({
+    bill: summarizeJourneyBill(journey),
+    brand: await loadClinicBrand(membership.organisationId),
+    journey,
+  });
   return journeyFileResponse(
     bytes,
     `invoice-${journey.id}.pdf`,

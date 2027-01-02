@@ -1,16 +1,19 @@
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { formatFee } from "~/lib/clinic";
-
-const PAGE_WIDTH = 612;
-const PAGE_HEIGHT = 792;
-const MARGIN = 54;
+import type { ClinicBrand } from "~/lib/clinic-brand.server";
+import {
+  createClinicPdf,
+  drawPdfRule,
+  drawPdfTableHeader,
+  drawPdfTableRow,
+  drawPdfText,
+} from "~/lib/clinic-pdf.server";
 
 interface InvoiceJourney {
   appointments: Array<{
     doctor: { name: string };
     startsAt: Date;
   }>;
-  patient: { name: string };
+  patient: { email?: string | null; name: string; phone?: string | null };
   steps: Array<{
     chargeAmount: number;
     diagnosis: string | null;
@@ -27,9 +30,16 @@ interface InvoiceJourney {
   }>;
 }
 
+interface InvoiceBill {
+  balanceDue: number;
+  prepaid: boolean;
+  prepaidAmount: number;
+  totalAmount: number;
+}
+
 function stepLabel(step: InvoiceJourney["steps"][number]) {
   if (step.kind === "APPOINTMENT") {
-    return "Appointment";
+    return "Consultation";
   }
   if (step.kind === "DIAGNOSIS") {
     return `Diagnosis: ${step.diagnosis ?? ""}`;
@@ -54,65 +64,124 @@ function stepLabel(step: InvoiceJourney["steps"][number]) {
 
 export async function buildJourneyInvoicePdf({
   bill,
-  clinicName,
+  brand,
   journey,
 }: {
-  bill: {
-    balanceDue: number;
-    prepaid: boolean;
-    prepaidAmount: number;
-    totalAmount: number;
-  };
-  clinicName: string;
+  bill: InvoiceBill;
+  brand: ClinicBrand;
   journey: InvoiceJourney;
 }) {
-  const pdf = await PDFDocument.create();
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  let page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-  let y = PAGE_HEIGHT - MARGIN;
+  const doc = await createClinicPdf(brand);
+  drawPdfText(doc, "MEDICAL BILL", { bold: true, size: 16 });
+  drawPdfRule(doc);
+  drawPdfText(doc, "PATIENT DETAILS", { bold: true, size: 11 });
+  drawPdfText(doc, journey.patient.name, { bold: true, size: 12 });
+  if (journey.patient.phone) {
+    drawPdfText(doc, `Contact: ${journey.patient.phone}`);
+  }
+  if (journey.patient.email) {
+    drawPdfText(doc, `Email: ${journey.patient.email}`);
+  }
+  drawPdfText(doc, `Appointments: ${journey.appointments.length}`);
+  doc.y -= 6;
+  drawPdfText(doc, "DETAILS", { bold: true, size: 12 });
+  drawPdfRule(doc);
+  drawPdfTableHeader(doc);
 
-  const write = (text: string, size = 11, useBold = false) => {
-    if (y < MARGIN + 24) {
-      page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-      y = PAGE_HEIGHT - MARGIN;
-    }
-    page.drawText(text.slice(0, 90), {
-      color: rgb(0.1, 0.15, 0.14),
-      font: useBold ? bold : font,
-      size,
-      x: MARGIN,
-      y,
-    });
-    y -= size + 8;
-  };
-
-  write(clinicName, 18, true);
-  write("Patient journey invoice", 14, true);
-  write(`Patient: ${journey.patient.name}`);
-  write(`Appointments: ${journey.appointments.length}`);
-  y -= 8;
-  write("Charges", 13, true);
-
-  for (const step of journey.steps) {
-    const when = step.recordedAt.toISOString().slice(0, 16).replace("T", " ");
+  for (const [index, step] of journey.steps.entries()) {
+    const when = step.recordedAt.toISOString().slice(0, 10);
     const doctor = step.doctor?.name ?? "Clinic";
-    write(
-      `${when}  ${doctor}  ${stepLabel(step)}  ${formatFee(step.chargeAmount)}`
+    drawPdfTableRow(
+      doc,
+      index + 1,
+      `${stepLabel(step)}  ${when}  ${doctor}`,
+      formatFee(step.chargeAmount)
     );
   }
 
-  y -= 8;
-  write(`Total charges: ${formatFee(bill.totalAmount)}`, 12, true);
+  doc.y -= 8;
+  drawPdfRule(doc);
+  drawPdfText(doc, `Total bill amount: ${formatFee(bill.totalAmount)}`, {
+    bold: true,
+    size: 11,
+    x: 320,
+  });
   if (bill.prepaid) {
-    write(`Prepaid amount: ${formatFee(bill.prepaidAmount)}`, 12, true);
-    write(`Balance due: ${formatFee(bill.balanceDue)}`, 13, true);
+    drawPdfText(doc, `Amount paid: ${formatFee(bill.prepaidAmount)}`, {
+      size: 11,
+      x: 320,
+    });
+    drawPdfText(doc, `Balance: ${formatFee(bill.balanceDue)}`, {
+      bold: true,
+      size: 12,
+      x: 320,
+    });
   } else {
-    write("Prepaid amount: $0.00");
-    write(`Amount due: ${formatFee(bill.totalAmount)}`, 13, true);
+    drawPdfText(doc, "Amount paid: $0.00", { size: 11, x: 320 });
+    drawPdfText(doc, `Balance: ${formatFee(bill.totalAmount)}`, {
+      bold: true,
+      size: 12,
+      x: 320,
+    });
+  }
+  drawPdfText(
+    doc,
+    "This is a computer-generated bill and requires no signature.",
+    { size: 9 }
+  );
+  return doc.pdf.save();
+}
+
+export async function buildMedicineInvoicePdf({
+  brand,
+  journey,
+}: {
+  brand: ClinicBrand;
+  journey: InvoiceJourney;
+}) {
+  const medicines = journey.steps.filter((step) => step.kind === "MEDICINE");
+  const doc = await createClinicPdf(brand);
+  drawPdfText(doc, "MEDICINE INVOICE", { bold: true, size: 16 });
+  drawPdfRule(doc);
+  drawPdfText(doc, "PATIENT DETAILS", { bold: true, size: 11 });
+  drawPdfText(doc, journey.patient.name, { bold: true, size: 12 });
+  if (journey.patient.phone) {
+    drawPdfText(doc, `Contact: ${journey.patient.phone}`);
+  }
+  doc.y -= 6;
+  drawPdfText(doc, "DETAILS", { bold: true, size: 12 });
+  drawPdfRule(doc);
+  drawPdfTableHeader(doc);
+
+  if (medicines.length === 0) {
+    drawPdfText(doc, "No medicines were recorded on this journey.");
   }
 
-  return pdf.save();
+  let total = 0;
+  for (const [index, step] of medicines.entries()) {
+    total += step.chargeAmount;
+    const when = step.recordedAt.toISOString().slice(0, 10);
+    drawPdfTableRow(
+      doc,
+      index + 1,
+      `${step.medicineName ?? "Medicine"} ${step.dosage ?? ""} x${step.quantity ?? 0}  ${when}`,
+      formatFee(step.chargeAmount)
+    );
+  }
+
+  doc.y -= 8;
+  drawPdfRule(doc);
+  drawPdfText(doc, `Medicine total: ${formatFee(total)}`, {
+    bold: true,
+    size: 12,
+    x: 320,
+  });
+  drawPdfText(
+    doc,
+    "This medicine invoice lists dispensed items and charges only.",
+    { size: 9 }
+  );
+  return doc.pdf.save();
 }
 
 export function journeyFileResponse(

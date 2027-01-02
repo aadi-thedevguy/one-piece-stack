@@ -169,6 +169,11 @@ export default function ClinicJourneyDetailRoute({
             ? `/clinic/journeys/${loaderData.journey.id}/invoice/pdf`
             : null
         }
+        medicineHref={
+          loaderData.journey.steps.some((step) => step.kind === "MEDICINE")
+            ? `/clinic/journeys/${loaderData.journey.id}/medicines/pdf`
+            : null
+        }
         patientName={loaderData.journey.patientName}
         reportHref={(stepId) =>
           `/clinic/journeys/${loaderData.journey.id}/reports/${stepId}`
@@ -300,7 +305,9 @@ export default function ClinicJourneyDetailRoute({
                 <AuthenticityTokenInput />
                 <HoneypotInputs />
                 <input name="intent" type="hidden" value="finish" />
-                <Button type="submit">Finish care and email invoice</Button>
+                <Button className="clinic-action" type="submit">
+                  Finish care and email invoice
+                </Button>
               </Form>
             </>
           ) : null}
@@ -347,7 +354,9 @@ function StepForm({
         ))}
       </select>
       {children}
-      <Button type="submit">Save {title.toLowerCase()}</Button>
+      <Button className="clinic-action" type="submit">
+        Save {title.toLowerCase()}
+      </Button>
     </Form>
   );
 }

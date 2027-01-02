@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { faker } from "@faker-js/faker";
 import bcrypt from "bcryptjs";
 import { UniqueEnforcer } from "enforce-unique";
@@ -433,10 +435,29 @@ async function seed() {
     email: "hello@harbor.example.com",
     phone: "555-0140",
     address: "128 Harbor Avenue, Portland",
+    website: "https://harbor.example.com",
   });
+  const harborLogo = await readFile(
+    path.join(process.cwd(), "public/clinic/harbor-health-logo.jpg")
+  );
+  const harborHero = await readFile(
+    path.join(process.cwd(), "public/clinic/harbor-health-hero.jpg")
+  );
   await prisma.clinic.update({
     where: { id: harborClinic.id },
-    data: { onboardingDone: true },
+    data: {
+      heroBytes: harborHero,
+      heroContentType: "image/jpeg",
+      landingHeadline: "Care that stays with you",
+      landingSummary:
+        "Harbor Health Clinic sees patients at 128 Harbor Avenue in Portland. Book a visit, review your journey file, and keep clinic updates in one place.",
+      logoBytes: harborLogo,
+      logoContentType: "image/jpeg",
+      onboardingDone: true,
+      themeAccent: "#f4efe6",
+      themePrimary: "#0f6b5c",
+      website: "https://harbor.example.com",
+    },
   });
   await prisma.organisation.update({
     where: { id: demoOrganisation.id },

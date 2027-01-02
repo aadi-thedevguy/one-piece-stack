@@ -74,7 +74,9 @@ export default function JourneyPayRoute({ actionData }: Route.ComponentProps) {
         <Form className="mt-6" method="post">
           <AuthenticityTokenInput />
           <HoneypotInputs />
-          <Button type="submit">Pay {formatFee(loaderData.balanceDue)}</Button>
+          <Button className="clinic-action" type="submit">
+            Pay {formatFee(loaderData.balanceDue)}
+          </Button>
         </Form>
       ) : null}
     </main>

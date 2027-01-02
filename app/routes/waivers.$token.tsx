@@ -123,7 +123,9 @@ export default function PatientWaiverRoute({
             </div>
           ) : null}
           <SignaturePad name="signature" />
-          <Button type="submit">Sign waiver</Button>
+          <Button className="clinic-action" type="submit">
+            Sign waiver
+          </Button>
         </Form>
       )}
     </main>

@@ -411,20 +411,20 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
-              className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+              className="clinic-action rounded-full border bg-background font-medium text-sm"
               to="/clinic/data"
             >
               Edit clinic data
             </Link>
             <Link
-              className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+              className="clinic-action rounded-full border bg-background font-medium text-sm"
               to="/clinic/roles"
             >
               Roles
             </Link>
             {loaderData.canReadJourney ? (
               <Link
-                className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+                className="clinic-action rounded-full border bg-background font-medium text-sm"
                 to="/clinic/journeys"
               >
                 Journeys
@@ -432,15 +432,23 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
             ) : null}
             {loaderData.canReadWaiver ? (
               <Link
-                className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+                className="clinic-action rounded-full border bg-background font-medium text-sm"
                 to="/clinic/waivers"
               >
                 Waivers
               </Link>
             ) : null}
+            {loaderData.isOwner ? (
+              <Link
+                className="clinic-action rounded-full border font-medium text-sm"
+                to="/clinic/landing"
+              >
+                Landing page
+              </Link>
+            ) : null}
             {loaderData.canBook ? (
               <Link
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-emerald-700 px-4 font-medium text-sm text-white"
+                className="clinic-action gap-2 rounded-full bg-emerald-700 font-medium text-sm text-white"
                 to={`/book/${loaderData.clinicSlug}`}
               >
                 <CalendarDays className="size-4" /> New appointment
@@ -596,7 +604,9 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                 />
               </div>
               <div className="self-end">
-                <Button type="submit">Book visit</Button>
+                <Button className="clinic-action" type="submit">
+                  Book visit
+                </Button>
               </div>
             </Form>
           </section>
@@ -651,7 +661,9 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                 <Input id="holiday-reason" name="reason" />
               </div>
               <div className="self-end">
-                <Button type="submit">Save holiday</Button>
+                <Button className="clinic-action" type="submit">
+                  Save holiday
+                </Button>
               </div>
             </Form>
           </section>
@@ -713,7 +725,12 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                         type="hidden"
                         value={item.id}
                       />
-                      <Button size="sm" type="submit" variant="outline">
+                      <Button
+                        className="clinic-action"
+                        size="sm"
+                        type="submit"
+                        variant="outline"
+                      >
                         Start visit
                       </Button>
                     </Form>
@@ -722,7 +739,7 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                   (item.status === "IN_SESSION" ||
                     item.status === "CONFIRMED") ? (
                     <Link
-                      className="inline-flex h-8 items-center rounded-md border px-3 text-sm"
+                      className="clinic-action rounded-md border text-sm"
                       to={`/clinic/waivers?appointmentId=${item.id}`}
                     >
                       Send waiver
@@ -743,7 +760,12 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                           type="hidden"
                           value={item.id}
                         />
-                        <Button size="sm" type="submit" variant="outline">
+                        <Button
+                          className="clinic-action"
+                          size="sm"
+                          type="submit"
+                          variant="outline"
+                        >
                           One-time
                         </Button>
                       </Form>
@@ -765,7 +787,11 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
                           name="followUpAt"
                           type="date"
                         />
-                        <Button size="sm" type="submit">
+                        <Button
+                          className="clinic-action"
+                          size="sm"
+                          type="submit"
+                        >
                           Complete & follow up
                         </Button>
                       </Form>

@@ -218,7 +218,7 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
           </div>
           {loaderData.confirmation.journeyPath ? (
             <Link
-              className="mt-7 inline-flex h-11 items-center rounded-full border px-6 font-semibold"
+              className="clinic-action mt-7 rounded-full border font-semibold"
               to={loaderData.confirmation.journeyPath}
             >
               Open journey file
@@ -229,7 +229,7 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
             </p>
           )}
           <Link
-            className="mt-4 inline-flex h-11 items-center rounded-full bg-emerald-700 px-6 font-semibold text-white"
+            className="clinic-action mt-4 rounded-full bg-emerald-700 font-semibold text-white"
             to="/"
           >
             Return home
@@ -254,6 +254,12 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
               <MapPin className="size-4" /> {loaderData.clinic.address}
             </p>
           ) : null}
+          <Link
+            className="mt-3 inline-flex text-emerald-800 text-sm underline"
+            to={`/clinics/${loaderData.clinic.slug}`}
+          >
+            Clinic page
+          </Link>
         </div>
         {actionData && "error" in actionData ? (
           <p className="mb-4 text-destructive text-sm" role="alert">
@@ -433,7 +439,10 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
                 </span>
               </button>
               <input name="payNow" type="hidden" value={prepay ? "1" : "0"} />
-              <Button className="mt-2 h-12 w-full rounded-full" type="submit">
+              <Button
+                className="clinic-action mt-2 h-12 w-full rounded-full"
+                type="submit"
+              >
                 {prepay
                   ? `Pay ${formatFee(selected?.fee ?? 0)} & confirm`
                   : "Confirm appointment"}

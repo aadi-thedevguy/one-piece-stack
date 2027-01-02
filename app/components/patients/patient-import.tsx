@@ -36,7 +36,7 @@ export function PatientImport() {
             type="file"
           />
         </div>
-        <Button disabled={isSubmitting} type="submit">
+        <Button className="clinic-action" disabled={isSubmitting} type="submit">
           {isSubmitting ? "Importing…" : "Import CSV"}
         </Button>
       </fetcher.Form>

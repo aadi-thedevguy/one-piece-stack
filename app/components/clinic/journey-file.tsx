@@ -20,6 +20,7 @@ interface JourneyStepView {
 export function JourneyFileView({
   appointments,
   invoiceHref,
+  medicineHref,
   patientName,
   reportHref,
   status,
@@ -32,6 +33,7 @@ export function JourneyFileView({
     status: string;
   }>;
   invoiceHref: string | null;
+  medicineHref: string | null;
   patientName: string;
   reportHref: (stepId: string) => string;
   status: string;
@@ -93,14 +95,24 @@ export function JourneyFileView({
           ))}
         </ol>
       </section>
-      {invoiceHref ? (
-        <a
-          className="inline-flex h-11 items-center rounded-full bg-emerald-700 px-5 font-semibold text-white"
-          href={invoiceHref}
-        >
-          Download invoice PDF
-        </a>
-      ) : null}
+      <div className="flex flex-wrap gap-3">
+        {invoiceHref ? (
+          <a
+            className="clinic-action rounded-full bg-emerald-700 font-semibold text-white"
+            href={invoiceHref}
+          >
+            Download invoice PDF
+          </a>
+        ) : null}
+        {medicineHref ? (
+          <a
+            className="clinic-action rounded-full border font-semibold"
+            href={medicineHref}
+          >
+            Download medicine invoice
+          </a>
+        ) : null}
+      </div>
     </div>
   );
 }

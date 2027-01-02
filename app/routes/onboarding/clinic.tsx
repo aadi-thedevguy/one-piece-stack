@@ -27,6 +27,7 @@ import {
   updateClinicHours,
   upsertClinicProfile,
 } from "~/lib/clinic.server";
+import { readClinicImage } from "~/lib/clinic-brand.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
@@ -41,8 +42,9 @@ const ProfileSchema = z.object({
   clinicName: z.string().min(2).max(100),
   clinicType: z.string().min(2).max(60),
   clinicEmail: z.string().email(),
-  clinicPhone: z.string().max(30).optional(),
-  clinicAddress: z.string().max(200).optional(),
+  clinicPhone: z.string().min(5).max(30),
+  clinicAddress: z.string().min(5).max(200),
+  clinicWebsite: z.string().url().max(200),
 });
 
 export const middleware = [requireUserMiddleware, requireActivePlanMiddleware];
@@ -56,6 +58,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     organisation.clinic
       ? prisma.clinic.findUnique({
           where: { id: organisation.clinic.id },
+          omit: { heroBytes: true, logoBytes: true },
           include: {
             businessHours: { orderBy: { weekday: "asc" } },
             type: true,
@@ -67,7 +70,48 @@ export async function loader({ request }: Route.LoaderArgs) {
     organisation,
     types,
     clinic,
+    hasLogo: Boolean(clinic?.logoContentType),
   };
+}
+
+async function saveClinicProfile(organisationId: string, formData: FormData) {
+  const submission = await parseWithZod(formData, { schema: ProfileSchema });
+  if (submission.status !== "success") {
+    return data({ result: submission.reply() }, { status: 400 });
+  }
+  const logo = formData.get("clinicLogo");
+  let logoImage:
+    | { bytes: Uint8Array<ArrayBuffer>; contentType: string }
+    | undefined;
+  if (logo instanceof File && logo.size > 0) {
+    try {
+      logoImage = await readClinicImage(logo, "logo");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Could not save the logo.";
+      return data({ error: message }, { status: 400 });
+    }
+  } else {
+    const existing = await prisma.clinic.findUnique({
+      where: { organisationId },
+      select: { logoContentType: true },
+    });
+    if (!existing?.logoContentType) {
+      return data({ error: "Upload a clinic logo." }, { status: 400 });
+    }
+  }
+  await upsertClinicProfile({
+    organisationId,
+    name: submission.value.clinicName,
+    clinicType: submission.value.clinicType,
+    email: submission.value.clinicEmail,
+    phone: submission.value.clinicPhone,
+    address: submission.value.clinicAddress,
+    website: submission.value.clinicWebsite,
+    logoBytes: logoImage?.bytes,
+    logoContentType: logoImage?.contentType,
+  });
+  return data({ step: 1 });
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -79,19 +123,7 @@ export async function action({ request }: Route.ActionArgs) {
   const intent = String(formData.get("intent") || "profile");
 
   if (intent === "profile") {
-    const submission = await parseWithZod(formData, { schema: ProfileSchema });
-    if (submission.status !== "success") {
-      return data({ result: submission.reply() }, { status: 400 });
-    }
-    await upsertClinicProfile({
-      organisationId: organisation.id,
-      name: submission.value.clinicName,
-      clinicType: submission.value.clinicType,
-      email: submission.value.clinicEmail,
-      phone: submission.value.clinicPhone,
-      address: submission.value.clinicAddress,
-    });
-    return data({ step: 1 });
+    return saveClinicProfile(organisation.id, formData);
   }
 
   const clinic = await prisma.clinic.findUnique({
@@ -145,10 +177,9 @@ export const meta = () => [{ title: "Set up your clinic — CareFlow" }];
 export default function ClinicOnboardingRoute({
   actionData,
 }: Route.ComponentProps) {
-  const { clinic, organisation, types } = useLoaderData<typeof loader>();
-  const [step, setStep] = useState(
-    actionData && "step" in actionData ? actionData.step : clinic ? 1 : 0
-  );
+  const { clinic, hasLogo, organisation, types } =
+    useLoaderData<typeof loader>();
+  const [step, setStep] = useState(initialOnboardingStep(actionData, clinic));
   useEffect(() => {
     if (actionData && "step" in actionData) {
       setStep(actionData.step);
@@ -168,6 +199,7 @@ export default function ClinicOnboardingRoute({
       clinicEmail: clinic?.email ?? "",
       clinicPhone: clinic?.phone ?? "",
       clinicAddress: clinic?.address ?? "",
+      clinicWebsite: clinic?.website ?? "",
     },
   });
 
@@ -187,18 +219,7 @@ export default function ClinicOnboardingRoute({
             About 5 minutes
           </span>
         </div>
-        <div className="mb-10 grid grid-cols-4 gap-2">
-          {steps.map((label, index) => (
-            <div key={label}>
-              <div
-                className={`h-1.5 rounded-full ${index <= step ? "bg-emerald-600" : "bg-muted"}`}
-              />
-              <p className="mt-2 text-muted-foreground text-xs">
-                {index + 1}. {label}
-              </p>
-            </div>
-          ))}
-        </div>
+        <OnboardingProgress step={step} />
 
         {actionData && "error" in actionData && actionData.error ? (
           <p className="mb-4 text-destructive text-sm" role="alert">
@@ -207,7 +228,11 @@ export default function ClinicOnboardingRoute({
         ) : null}
 
         {step === 0 ? (
-          <Form method="POST" {...getFormProps(form)}>
+          <Form
+            encType="multipart/form-data"
+            method="POST"
+            {...getFormProps(form)}
+          >
             <AuthenticityTokenInput />
             <HoneypotInputs />
             <input name="intent" type="hidden" value="profile" />
@@ -260,13 +285,40 @@ export default function ClinicOnboardingRoute({
                       {...getInputProps(fields.clinicAddress, { type: "text" })}
                     />
                   </div>
+                  <div className="grid gap-2 sm:col-span-2">
+                    <Label htmlFor={fields.clinicWebsite.id}>Website</Label>
+                    <Input
+                      {...getInputProps(fields.clinicWebsite, { type: "url" })}
+                      placeholder="https://clinic.example.com"
+                    />
+                  </div>
+                  <div className="grid gap-2 sm:col-span-2">
+                    <Label htmlFor="clinicLogo">Clinic logo</Label>
+                    <Input
+                      accept="image/png,image/jpeg"
+                      id="clinicLogo"
+                      name="clinicLogo"
+                      required={!hasLogo}
+                      type="file"
+                    />
+                    {hasLogo ? (
+                      <p className="text-muted-foreground text-sm">
+                        A clinic logo is already saved. Upload a new file to
+                        replace it.
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               </div>
               <div className="mt-10 flex items-center justify-between border-t pt-6">
                 <Link className="text-muted-foreground text-sm" to="/">
                   Cancel
                 </Link>
-                <Button disabled={isPending} type="submit">
+                <Button
+                  className="clinic-action"
+                  disabled={isPending}
+                  type="submit"
+                >
                   Continue <ArrowRight className="size-4" />
                 </Button>
               </div>
@@ -322,13 +374,18 @@ export default function ClinicOnboardingRoute({
               </div>
               <div className="mt-10 flex items-center justify-between border-t pt-6">
                 <Button
+                  className="clinic-action"
                   onClick={() => setStep(0)}
                   type="button"
                   variant="ghost"
                 >
                   <ArrowLeft className="size-4" /> Back
                 </Button>
-                <Button disabled={isPending} type="submit">
+                <Button
+                  className="clinic-action"
+                  disabled={isPending}
+                  type="submit"
+                >
                   Continue <ArrowRight className="size-4" />
                 </Button>
               </div>
@@ -364,13 +421,18 @@ export default function ClinicOnboardingRoute({
               </div>
               <div className="mt-10 flex items-center justify-between border-t pt-6">
                 <Button
+                  className="clinic-action"
                   onClick={() => setStep(1)}
                   type="button"
                   variant="ghost"
                 >
                   <ArrowLeft className="size-4" /> Back
                 </Button>
-                <Button disabled={isPending} type="submit">
+                <Button
+                  className="clinic-action"
+                  disabled={isPending}
+                  type="submit"
+                >
                   Continue <ArrowRight className="size-4" />
                 </Button>
               </div>
@@ -410,13 +472,18 @@ export default function ClinicOnboardingRoute({
               </div>
               <div className="mt-10 flex items-center justify-between border-t pt-6">
                 <Button
+                  className="clinic-action"
                   onClick={() => setStep(2)}
                   type="button"
                   variant="ghost"
                 >
                   <ArrowLeft className="size-4" /> Back
                 </Button>
-                <Button disabled={isPending} type="submit">
+                <Button
+                  className="clinic-action"
+                  disabled={isPending}
+                  type="submit"
+                >
                   {isPending ? "Opening dashboard…" : "Open dashboard"}
                   <Check className="size-4" />
                 </Button>
@@ -426,5 +493,32 @@ export default function ClinicOnboardingRoute({
         ) : null}
       </div>
     </main>
+  );
+}
+
+function initialOnboardingStep(
+  actionData: Route.ComponentProps["actionData"],
+  clinic: { id: string } | null
+) {
+  if (actionData && "step" in actionData) {
+    return actionData.step;
+  }
+  return clinic ? 1 : 0;
+}
+
+function OnboardingProgress({ step }: { step: number }) {
+  return (
+    <div className="mb-10 grid grid-cols-4 gap-2">
+      {steps.map((label, index) => (
+        <div key={label}>
+          <div
+            className={`h-1.5 rounded-full ${index <= step ? "bg-emerald-600" : "bg-muted"}`}
+          />
+          <p className="mt-2 text-muted-foreground text-xs">
+            {index + 1}. {label}
+          </p>
+        </div>
+      ))}
+    </div>
   );
 }

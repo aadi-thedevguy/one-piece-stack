@@ -26,6 +26,11 @@ export default function PatientJourneyRoute() {
             ? `/journeys/${loaderData.token}/invoice/pdf`
             : null
         }
+        medicineHref={
+          loaderData.journey.steps.some((step) => step.kind === "MEDICINE")
+            ? `/journeys/${loaderData.token}/medicines/pdf`
+            : null
+        }
         patientName={loaderData.journey.patientName}
         reportHref={(stepId) =>
           `/journeys/${loaderData.token}/reports/${stepId}`
@@ -35,7 +40,7 @@ export default function PatientJourneyRoute() {
       />
       {loaderData.journey.status === "FINISHED" ? (
         <Link
-          className="inline-flex h-11 items-center rounded-full border px-5 font-semibold"
+          className="clinic-action rounded-full border font-semibold"
           to={`/journeys/${loaderData.token}/pay`}
         >
           Pay remaining balance

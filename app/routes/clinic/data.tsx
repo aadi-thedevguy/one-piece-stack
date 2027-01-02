@@ -36,6 +36,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const [clinic, doctors, patients, appointments] = await Promise.all([
     prisma.clinic.findUniqueOrThrow({
       where: { id: membership.clinic.id },
+      omit: { heroBytes: true, logoBytes: true },
       include: {
         type: true,
         businessHours: { orderBy: { weekday: "asc" } },
@@ -133,7 +134,9 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
             <Input name="specialty" placeholder="Specialty" />
             <Input name="email" placeholder="Email" type="email" />
             <Input name="consultationFee" placeholder="Fee" type="number" />
-            <Button type="submit">Add doctor</Button>
+            <Button className="clinic-action" type="submit">
+              Add doctor
+            </Button>
           </Form>
         ) : null}
         <Table>
@@ -162,7 +165,12 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                         value="delete-doctor"
                       />
                       <input name="id" type="hidden" value={doctor.id} />
-                      <Button size="sm" type="submit" variant="destructive">
+                      <Button
+                        className="clinic-action"
+                        size="sm"
+                        type="submit"
+                        variant="destructive"
+                      >
                         Delete
                       </Button>
                     </Form>
@@ -194,7 +202,9 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
             <Input name="weekday" placeholder="Weekday 0–6" type="number" />
             <Input defaultValue="08:30" name="startsAt" type="time" />
             <Input defaultValue="17:30" name="endsAt" type="time" />
-            <Button type="submit">Add hours</Button>
+            <Button className="clinic-action" type="submit">
+              Add hours
+            </Button>
           </Form>
         ) : null}
         {doctors.flatMap((doctor) =>
@@ -217,7 +227,12 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                     value="delete-availability"
                   />
                   <input name="id" type="hidden" value={availability.id} />
-                  <Button size="sm" type="submit" variant="destructive">
+                  <Button
+                    className="clinic-action"
+                    size="sm"
+                    type="submit"
+                    variant="destructive"
+                  >
                     Delete
                   </Button>
                 </Form>
@@ -236,7 +251,9 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
             <Input name="name" placeholder="Patient name" required />
             <Input name="email" placeholder="Email" type="email" />
             <Input name="phone" placeholder="Phone" />
-            <Button type="submit">Add patient</Button>
+            <Button className="clinic-action" type="submit">
+              Add patient
+            </Button>
           </Form>
         ) : null}
         <Table>
@@ -265,7 +282,12 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                         value="delete-patient"
                       />
                       <input name="id" type="hidden" value={patient.id} />
-                      <Button size="sm" type="submit" variant="destructive">
+                      <Button
+                        className="clinic-action"
+                        size="sm"
+                        type="submit"
+                        variant="destructive"
+                      >
                         Delete
                       </Button>
                     </Form>
@@ -327,7 +349,9 @@ export default function ClinicDataRoute({ actionData }: Route.ComponentProps) {
                 {appointment.patient.name} · {appointment.doctor.name}
               </p>
               {canUpdateAppointment ? (
-                <Button type="submit">Save</Button>
+                <Button className="clinic-action" type="submit">
+                  Save
+                </Button>
               ) : null}
             </div>
           </Form>

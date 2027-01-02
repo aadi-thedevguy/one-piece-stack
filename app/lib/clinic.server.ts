@@ -299,13 +299,31 @@ export async function upsertClinicProfile({
   email,
   phone,
   address,
+  heroBytes,
+  heroContentType,
+  landingHeadline,
+  landingSummary,
+  logoBytes,
+  logoContentType,
+  themeAccent,
+  themePrimary,
+  website,
 }: {
   address?: string;
   clinicType: string;
   email: string;
+  heroBytes?: Uint8Array<ArrayBuffer>;
+  heroContentType?: string;
+  landingHeadline?: string;
+  landingSummary?: string;
+  logoBytes?: Uint8Array<ArrayBuffer>;
+  logoContentType?: string;
   name: string;
   organisationId: string;
   phone?: string;
+  themeAccent?: string;
+  themePrimary?: string;
+  website?: string;
 }) {
   await ensureClinicTypes();
   const typeSlug = slugifyOrganisationName(clinicType) || "general";
@@ -323,20 +341,32 @@ export async function upsertClinicProfile({
     data: { name, supportEmail: email },
   });
 
+  const brandFields = {
+    address: address || null,
+    email,
+    phone: phone || null,
+    typeId: type.id,
+    website: website || null,
+    ...(heroBytes && heroContentType ? { heroBytes, heroContentType } : {}),
+    ...(landingHeadline ? { landingHeadline } : {}),
+    ...(landingSummary ? { landingSummary } : {}),
+    ...(logoBytes && logoContentType ? { logoBytes, logoContentType } : {}),
+    ...(themeAccent ? { themeAccent } : {}),
+    ...(themePrimary ? { themePrimary } : {}),
+  };
+
   const clinic = await prisma.clinic.upsert({
     where: { organisationId },
-    update: {
-      typeId: type.id,
-      email,
-      phone: phone || null,
-      address: address || null,
-    },
+    update: brandFields,
     create: {
       organisationId,
-      typeId: type.id,
-      email,
-      phone: phone || null,
-      address: address || null,
+      ...brandFields,
+      heroBytes: heroBytes ?? null,
+      heroContentType: heroContentType ?? null,
+      landingHeadline: landingHeadline ?? null,
+      landingSummary: landingSummary ?? null,
+      logoBytes: logoBytes ?? null,
+      logoContentType: logoContentType ?? null,
     },
     include: { businessHours: true },
   });
@@ -470,6 +500,7 @@ export async function listBookableClinics() {
 export async function getPublicClinicBySlug(slug: string) {
   return prisma.clinic.findFirst({
     where: { onboardingDone: true, organisation: { slug } },
+    omit: { heroBytes: true, logoBytes: true },
     include: {
       organisation: { select: { id: true, name: true, slug: true } },
       businessHours: { orderBy: { weekday: "asc" } },

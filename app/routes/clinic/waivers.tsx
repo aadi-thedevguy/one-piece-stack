@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import { AuthenticityTokenInput } from "remix-utils/csrf/react";
 import { HoneypotInputs } from "remix-utils/honeypot/react";
@@ -10,6 +11,7 @@ import {
   clinicHasPermission,
   requireClinicPermission,
 } from "~/lib/clinic.server";
+import { loadClinicBrand } from "~/lib/clinic-brand.server";
 import {
   ensureWaiverTemplate,
   sendWaiverRequest,
@@ -32,8 +34,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   const membership = await requireClinicPermission(request, "read:waiver:any");
   const url = new URL(request.url);
   const appointmentId = url.searchParams.get("appointmentId") ?? "";
-  const [template, patients, waivers, appointment] = await Promise.all([
+  const [template, brand, patients, waivers, appointment] = await Promise.all([
     ensureWaiverTemplate(membership.organisationId),
+    loadClinicBrand(membership.organisationId),
     prisma.patient.findMany({
       where: { organisationId: membership.organisationId },
       orderBy: { name: "asc" },
@@ -61,6 +64,15 @@ export async function loader({ request }: Route.LoaderArgs) {
   ]);
 
   return {
+    brand: {
+      address: brand.address,
+      email: brand.email,
+      hasLogo: Boolean(brand.logoBytes),
+      name: brand.name,
+      phone: brand.phone,
+      slug: brand.slug,
+      website: brand.website,
+    },
     template,
     patients,
     appointment,
@@ -155,6 +167,8 @@ export default function ClinicWaiversRoute({
   const loaderData = useLoaderData<typeof loader>();
   const selectedPatientId =
     loaderData.appointment?.patientId ?? loaderData.patients[0]?.id ?? "";
+  const [previewTitle, setPreviewTitle] = useState(loaderData.template.title);
+  const [previewBody, setPreviewBody] = useState(loaderData.template.body);
 
   return (
     <main className="container mx-auto grid gap-8 py-10">
@@ -184,31 +198,76 @@ export default function ClinicWaiversRoute({
       <section className="grid gap-4 rounded-xl border bg-card p-5">
         <h2 className="font-semibold text-xl">Waiver template</h2>
         {loaderData.canEditTemplate ? (
-          <Form className="grid gap-3" method="post">
-            <AuthenticityTokenInput />
-            <HoneypotInputs />
-            <input name="intent" type="hidden" value="update-template" />
-            <div className="grid gap-2">
-              <Label htmlFor="template-title">Title</Label>
-              <Input
-                defaultValue={loaderData.template.title}
-                id="template-title"
-                name="title"
-                required
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="template-body">Template text</Label>
-              <Textarea
-                defaultValue={loaderData.template.body}
-                id="template-body"
-                name="body"
-                required
-                rows={6}
-              />
-            </div>
-            <Button type="submit">Save template</Button>
-          </Form>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Form className="grid gap-3" method="post">
+              <AuthenticityTokenInput />
+              <HoneypotInputs />
+              <input name="intent" type="hidden" value="update-template" />
+              <div className="grid gap-2">
+                <Label htmlFor="template-title">Title</Label>
+                <Input
+                  id="template-title"
+                  name="title"
+                  onChange={(event) => setPreviewTitle(event.target.value)}
+                  required
+                  value={previewTitle}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="template-body">Template text</Label>
+                <Textarea
+                  id="template-body"
+                  name="body"
+                  onChange={(event) => setPreviewBody(event.target.value)}
+                  required
+                  rows={8}
+                  value={previewBody}
+                />
+              </div>
+              <Button className="clinic-action" type="submit">
+                Save template
+              </Button>
+            </Form>
+            <article className="rounded-2xl border bg-background p-5">
+              <div className="flex items-start gap-3 border-b pb-4">
+                {loaderData.brand.hasLogo ? (
+                  <img
+                    alt=""
+                    className="size-14 rounded-xl object-cover"
+                    height={56}
+                    src={`/clinics/${loaderData.brand.slug}/clinic-logo`}
+                    width={56}
+                  />
+                ) : null}
+                <div>
+                  <p className="font-semibold">{loaderData.brand.name}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {loaderData.brand.address}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {loaderData.brand.phone} {loaderData.brand.email}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {loaderData.brand.website}
+                  </p>
+                </div>
+              </div>
+              <h3 className="mt-4 font-semibold text-xl">{previewTitle}</h3>
+              <p className="mt-2 text-muted-foreground text-sm">
+                Patient: sample patient
+              </p>
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-6">
+                {previewBody}
+              </p>
+              <div className="mt-6 border-t pt-3 text-muted-foreground text-xs">
+                <p>{loaderData.brand.name}</p>
+                <p>{loaderData.brand.address}</p>
+                <p>
+                  {loaderData.brand.phone} {loaderData.brand.website}
+                </p>
+              </div>
+            </article>
+          </div>
         ) : (
           <div className="grid gap-2">
             <p className="font-medium">{loaderData.template.title}</p>
@@ -269,7 +328,9 @@ export default function ClinicWaiversRoute({
                 rows={6}
               />
             </div>
-            <Button type="submit">Send to patient</Button>
+            <Button className="clinic-action" type="submit">
+              Send to patient
+            </Button>
           </Form>
         </section>
       ) : null}

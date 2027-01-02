@@ -1,4 +1,5 @@
 import { requireClinicPermission } from "~/lib/clinic.server";
+import { loadClinicBrand } from "~/lib/clinic-brand.server";
 import {
   buildSignedWaiverPdf,
   waiverPdfResponse,
@@ -20,7 +21,6 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       organisationId: membership.organisationId,
       status: "SIGNED",
     },
-    include: { organisation: { select: { name: true } } },
   });
   if (
     !(waiver?.signaturePng && waiver.signedAt && waiver.patientAge !== null)
@@ -30,7 +30,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 
   const bytes = await buildSignedWaiverPdf({
     body: waiver.body,
-    clinicName: waiver.organisation.name,
+    brand: await loadClinicBrand(membership.organisationId),
     patientAge: waiver.patientAge,
     patientName: waiver.patientName,
     signaturePng: waiver.signaturePng,

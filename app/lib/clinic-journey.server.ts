@@ -11,6 +11,7 @@ import { JourneyBillEmail } from "~/components/mails/journey-bill-email";
 import { JourneyLinkEmail } from "~/components/mails/journey-link-email";
 import { formatFee } from "~/lib/clinic";
 import type { ClinicMembershipContext } from "~/lib/clinic.server";
+import { loadClinicBrand } from "~/lib/clinic-brand.server";
 import { buildJourneyInvoicePdf } from "~/lib/clinic-journey-pdf.server";
 import { prisma } from "~/lib/db.server";
 import { sendEmail } from "~/lib/email.server";
@@ -513,7 +514,7 @@ export async function finishJourneyCare({
   const bill = summarizeJourneyBill(journey);
   const invoicePdf = await buildJourneyInvoicePdf({
     bill,
-    clinicName: journey.organisation.name,
+    brand: await loadClinicBrand(organisationId),
     journey,
   });
   const rawToken = openJourneyToken(journey.tokenCipher);

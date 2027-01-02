@@ -194,7 +194,7 @@ export default function Index() {
               <Link
                 className="flex items-center gap-4 rounded-3xl border p-5"
                 key={doctor.id}
-                to={`/book/${doctor.slug}`}
+                to={`/clinics/${doctor.slug}`}
               >
                 <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 font-semibold text-emerald-800 text-lg">
                   {doctor.name
