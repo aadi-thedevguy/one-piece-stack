@@ -28,6 +28,7 @@ export const ORG_CLINIC_ENTITIES = [
   "patient",
   "appointment",
   "waiver",
+  "journey",
 ] as const;
 
 const CLINIC_ROLE_PERMISSION_KEYS = {
@@ -40,6 +41,8 @@ const CLINIC_ROLE_PERMISSION_KEYS = {
     "read:appointment",
     "create:appointment",
     "read:waiver",
+    "read:journey",
+    "update:journey",
   ],
   [ORG_ROLE_COMPOUNDER]: [
     "read:clinic",
@@ -48,6 +51,8 @@ const CLINIC_ROLE_PERMISSION_KEYS = {
     "update:patient",
     "read:appointment",
     "read:waiver",
+    "read:journey",
+    "update:journey",
   ],
   [ORG_ROLE_JUNIOR_DOCTOR]: [
     "read:clinic",
@@ -57,6 +62,8 @@ const CLINIC_ROLE_PERMISSION_KEYS = {
     "update:appointment",
     "read:waiver",
     "create:waiver",
+    "read:journey",
+    "update:journey",
   ],
   [ORG_ROLE_SENIOR_DOCTOR]: [
     "read:clinic",
@@ -72,6 +79,8 @@ const CLINIC_ROLE_PERMISSION_KEYS = {
     "read:waiver",
     "create:waiver",
     "update:waiver",
+    "read:journey",
+    "update:journey",
   ],
 } as const;
 
@@ -339,7 +348,8 @@ export async function ensureOrganisationRolesForOrganisation(
       (permission.entity === "appointment" && permission.action === "update") ||
       (permission.entity === "patient" &&
         (permission.action === "create" || permission.action === "update")) ||
-      (permission.entity === "waiver" && permission.action === "read")
+      (permission.entity === "waiver" && permission.action === "read") ||
+      (permission.entity === "journey" && permission.action === "read")
   );
   await prisma.role.update({
     where: { id: roles.memberRole.id },

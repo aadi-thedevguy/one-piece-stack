@@ -29,6 +29,7 @@ model User {
   passkey     Passkey[]
   apiTokens   ApiToken[]
   sentWaivers WaiverRequest[]
+  journeySteps JourneyStep[]
   customerId   String?       @unique
   subscription Subscription?
   events       Event[]
@@ -245,6 +246,7 @@ model Organisation {
   appointments    Appointment[]
   waiverTemplate  WaiverTemplate?
   waiverRequests  WaiverRequest[]
+  journeys        PatientJourney[]
 }
 
 model OrganisationMember {
@@ -424,6 +426,7 @@ model Doctor {
   availability    Availability[]
   holidays        DoctorHoliday[]
   appointments    Appointment[]
+  journeySteps    JourneyStep[]
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
@@ -441,6 +444,7 @@ model Patient {
   organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   appointments   Appointment[]
   waiverRequests WaiverRequest[]
+  journeys       PatientJourney[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -501,12 +505,16 @@ model Appointment {
   payment        AppointmentPayment?
   visitNote      VisitNote?
   waiverRequests WaiverRequest[]
+  journeyId      String?
+  journey        PatientJourney?     @relation(fields: [journeyId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  journeySteps   JourneyStep[]
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
   @@index([organisationId, startsAt])
   @@index([doctorId, startsAt])
   @@index([patientId])
+  @@index([journeyId])
   @@index([status, isPriority])
 }
 
@@ -571,4 +579,65 @@ model WaiverRequest {
   @@index([patientId])
   @@index([appointmentId])
   @@index([sentById])
+}
+
+model PatientJourney {
+  id             String         @id @default(cuid())
+  status         String         @default("OPEN")
+  tokenHash      String         @unique
+  tokenPrefix    String
+  tokenCipher    String
+  finishedAt     DateTime?
+  invoicePdf     Bytes?
+  emailSentAt    DateTime?
+  prepaidAmount  Int            @default(0)
+  totalAmount    Int            @default(0)
+  balanceDue     Int            @default(0)
+  billStatus     String         @default("UNBILLED")
+  billProviderId String?        @unique
+  billPaidAt     DateTime?
+  organisationId String
+  patientId      String
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  patient        Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  appointments   Appointment[]
+  steps          JourneyStep[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([organisationId, patientId, status])
+  @@index([patientId])
+}
+
+model JourneyStep {
+  id                     String          @id @default(cuid())
+  kind                   String
+  diagnosis              String?
+  remarks                String?
+  testName               String?
+  reportBytes            Bytes?
+  reportMime             String?
+  reportFilename         String?
+  objectKey              String?
+  medicineName           String?
+  dosage                 String?
+  quantity               Int?
+  surgeryRecommendation  String?
+  hospitalization        String?
+  chargeAmount           Int             @default(0)
+  recordedAt             DateTime        @default(now())
+  journeyId              String
+  appointmentId          String?
+  doctorId               String?
+  recordedById           String?
+  journey                PatientJourney  @relation(fields: [journeyId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  appointment            Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  doctor                 Doctor?         @relation(fields: [doctorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  recordedBy             User?           @relation(fields: [recordedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  @@index([journeyId, recordedAt])
+  @@index([appointmentId])
+  @@index([doctorId])
 }

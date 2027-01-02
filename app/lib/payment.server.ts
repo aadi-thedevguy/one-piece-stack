@@ -106,3 +106,51 @@ export async function createAppointmentCheckoutSession({
 
   return session.checkout_url;
 }
+
+export async function createJourneyCheckoutSession({
+  amountDollars,
+  customerEmail,
+  customerName,
+  journeyId,
+  returnUrl,
+}: {
+  amountDollars: number;
+  customerEmail: string;
+  customerName: string;
+  journeyId: string;
+  returnUrl: string;
+}) {
+  if (!process.env.DODO_PAYMENTS_API_KEY) {
+    throw new Error("Online payment is not configured.");
+  }
+
+  const amountCents = amountDollars * CENTS_PER_DOLLAR;
+  const product = await getOrCreateProduct({
+    name: `CareFlow journey balance ${amountCents}`,
+    description: "Clinic journey balance",
+    tax_category: "digital_products",
+    price: {
+      type: "one_time_price",
+      price: amountCents,
+      currency: "USD",
+      discount: 0,
+      purchasing_power_parity: false,
+    },
+  });
+
+  const session = await dodoClient.checkoutSessions.create({
+    customer: {
+      email: customerEmail,
+      name: customerName,
+    },
+    product_cart: [{ product_id: product.product_id, quantity: 1 }],
+    metadata: { journeyId },
+    return_url: returnUrl,
+  });
+
+  if (!session.checkout_url) {
+    throw new Error("Failed to create the payment checkout.");
+  }
+
+  return session.checkout_url;
+}

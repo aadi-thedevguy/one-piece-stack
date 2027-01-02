@@ -8,6 +8,7 @@ import {
   SLOT_MINUTES,
 } from "~/lib/clinic";
 import { type ParsedPatientRow, parsePatientCsv } from "~/lib/clinic-csv";
+import { attachAppointmentToJourney } from "~/lib/clinic-journey.server";
 import { prisma } from "~/lib/db.server";
 import { ORG_ROLE_OWNER } from "~/lib/organisation";
 import {
@@ -20,11 +21,13 @@ const TEMPLATE_DOCTORS = [
     name: "Dr. Maya Chen",
     specialty: "General Medicine",
     consultationFee: 120,
+    email: "junior.doctor@harbor.example.com",
   },
   {
     name: "Dr. Noah Williams",
     specialty: "Cardiology",
     consultationFee: 160,
+    email: "senior.doctor@harbor.example.com",
   },
   {
     name: "Dr. Sofia Patel",
@@ -235,6 +238,7 @@ async function seedTemplateClinicData(organisationId: string) {
           name: doctor.name,
           specialty: doctor.specialty,
           consultationFee: doctor.consultationFee,
+          email: "email" in doctor ? doctor.email : null,
           availability: {
             create: [1, 2, 3, 4, 5].map((weekday) => ({
               weekday,
@@ -632,6 +636,7 @@ export async function bookAppointment({
     include: { doctor: true, patient: true, payment: true },
   });
 
+  await attachAppointmentToJourney(appointment.id);
   return appointment;
 }
 
@@ -710,7 +715,7 @@ export async function bookExistingPatientAppointment({
     throw new Error("That time is no longer available.");
   }
 
-  return prisma.appointment.create({
+  const appointment = await prisma.appointment.create({
     data: {
       organisationId,
       doctorId,
@@ -730,6 +735,8 @@ export async function bookExistingPatientAppointment({
     },
     include: { doctor: true, patient: true, payment: true },
   });
+  await attachAppointmentToJourney(appointment.id);
+  return appointment;
 }
 
 export async function getPublicAppointmentConfirmation({

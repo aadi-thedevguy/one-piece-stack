@@ -187,6 +187,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     canBook,
     canUpdateVisit: clinicHasPermission(membership, "update:appointment:any"),
     canSendWaiver: clinicHasPermission(membership, "create:waiver:any"),
+    canReadJourney: clinicHasPermission(membership, "read:journey:any"),
     canReadWaiver: clinicHasPermission(membership, "read:waiver:any"),
     canAddHoliday: clinicHasPermission(membership, "update:clinic:any"),
     patients,
@@ -421,6 +422,14 @@ export default function Dashboard({ actionData }: Route.ComponentProps) {
             >
               Roles
             </Link>
+            {loaderData.canReadJourney ? (
+              <Link
+                className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"
+                to="/clinic/journeys"
+              >
+                Journeys
+              </Link>
+            ) : null}
             {loaderData.canReadWaiver ? (
               <Link
                 className="inline-flex h-10 items-center rounded-full border bg-background px-4 font-medium text-sm"

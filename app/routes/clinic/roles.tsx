@@ -21,6 +21,7 @@ const CLINIC_ENTITIES = [
   "patient",
   "appointment",
   "waiver",
+  "journey",
 ] as const;
 
 export async function loader({ request }: Route.LoaderArgs) {

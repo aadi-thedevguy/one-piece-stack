@@ -19,6 +19,7 @@ import {
   getPublicClinicBySlug,
   listAvailableSlots,
 } from "~/lib/clinic.server";
+import { journeyPatientPath } from "~/lib/clinic-journey.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
@@ -103,12 +104,17 @@ async function loadConfirmationView({
   if (!appointment) {
     return null;
   }
+  const journey = await prisma.patientJourney.findFirst({
+    where: { appointments: { some: { id: appointment.id } } },
+    select: { tokenCipher: true },
+  });
   const month = String(appointment.startsAt.getMonth() + 1).padStart(2, "0");
   const day = String(appointment.startsAt.getDate()).padStart(2, "0");
   return {
     doctorName: appointment.doctor.name,
     date: `${appointment.startsAt.getFullYear()}-${month}-${day}`,
     time: formatDisplayTime(appointment.startsAt),
+    journeyPath: journey ? journeyPatientPath(journey.tokenCipher) : null,
     prepaid: appointment.payment?.status === "PAID",
   };
 }
@@ -186,8 +192,16 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
               ? "Payment received — your visit has priority status."
               : "Please arrive 10 minutes early to check in. Priority is applied after payment is confirmed."}
           </div>
+          {loaderData.confirmation.journeyPath ? (
+            <Link
+              className="mt-7 inline-flex h-11 items-center rounded-full border px-6 font-semibold"
+              to={loaderData.confirmation.journeyPath}
+            >
+              Open journey file
+            </Link>
+          ) : null}
           <Link
-            className="mt-7 inline-flex h-11 items-center rounded-full bg-emerald-700 px-6 font-semibold text-white"
+            className="mt-4 inline-flex h-11 items-center rounded-full bg-emerald-700 px-6 font-semibold text-white"
             to="/"
           >
             Return home
