@@ -31,6 +31,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const bytes = await buildSignedWaiverPdf({
     body: waiver.body,
     brand: await loadClinicBrand(membership.organisationId),
+    dateOfBirth: waiver.dateOfBirth,
     patientAge: waiver.patientAge,
     patientName: waiver.patientName,
     signaturePng: waiver.signaturePng,
