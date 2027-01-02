@@ -12,6 +12,10 @@ import { HoneypotInputs } from "remix-utils/honeypot/react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import {
+  bookingConfirmationHeaders,
+  readBookingConfirmation,
+} from "~/lib/booking-confirmation.server";
 import { formatDisplayTime, formatFee, initialsForName } from "~/lib/clinic";
 import {
   bookAppointment,
@@ -19,7 +23,10 @@ import {
   getPublicClinicBySlug,
   listAvailableSlots,
 } from "~/lib/clinic.server";
-import { journeyPatientPath } from "~/lib/clinic-journey.server";
+import {
+  journeyPatientPath,
+  sendJourneyAccessEmail,
+} from "~/lib/clinic-journey.server";
 import { validateCSRF } from "~/lib/csrf.server";
 import { prisma } from "~/lib/db.server";
 import { checkHoneypot } from "~/lib/honeypot.server";
@@ -83,6 +90,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
           ? (url.searchParams.get("appointmentId") ?? "")
           : "",
       organisationId: clinic.organisation.id,
+      request,
     }),
   };
 }
@@ -90,9 +98,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 async function loadConfirmationView({
   appointmentId,
   organisationId,
+  request,
 }: {
   appointmentId: string;
   organisationId: string;
+  request: Request;
 }) {
   if (!appointmentId) {
     return null;
@@ -104,10 +114,15 @@ async function loadConfirmationView({
   if (!appointment) {
     return null;
   }
-  const journey = await prisma.patientJourney.findFirst({
-    where: { appointments: { some: { id: appointment.id } } },
-    select: { tokenCipher: true },
-  });
+  const booking = await readBookingConfirmation(request);
+  const canShowJourney =
+    booking?.appointmentId === appointment.id && booking.showJourney;
+  const journey = canShowJourney
+    ? await prisma.patientJourney.findFirst({
+        where: { appointments: { some: { id: appointment.id } } },
+        select: { tokenCipher: true },
+      })
+    : null;
   const month = String(appointment.startsAt.getMonth() + 1).padStart(2, "0");
   const day = String(appointment.startsAt.getDate()).padStart(2, "0");
   return {
@@ -130,7 +145,7 @@ export async function action({ params, request }: Route.ActionArgs) {
 
   try {
     const payNow = formData.get("payNow") === "1";
-    const appointment = await bookAppointment({
+    const { appointment, createdPatient } = await bookAppointment({
       organisationId: clinic.organisation.id,
       doctorId: String(formData.get("doctorId") || ""),
       date: String(formData.get("date") || ""),
@@ -140,18 +155,27 @@ export async function action({ params, request }: Route.ActionArgs) {
       patientPhone: String(formData.get("patientPhone") || "").trim(),
       reason: String(formData.get("reason") || "").trim(),
     });
+    const origin = process.env.SERVER_URL ?? new URL(request.url).origin;
+    await sendJourneyAccessEmail({
+      appointmentId: appointment.id,
+      origin,
+    });
     const confirmationUrl = `/book/${params.slug}?confirmed=1&appointmentId=${appointment.id}`;
+    const confirmationHeaders = await bookingConfirmationHeaders({
+      appointmentId: appointment.id,
+      showJourney: createdPatient,
+    });
     if (payNow && appointment.payment && process.env.DODO_PAYMENTS_API_KEY) {
       const checkoutUrl = await createAppointmentCheckoutSession({
         amountDollars: appointment.payment.amount,
         appointmentPaymentId: appointment.payment.id,
         customerEmail: appointment.patient.email ?? "",
         customerName: appointment.patient.name,
-        returnUrl: `${process.env.SERVER_URL}${confirmationUrl}`,
+        returnUrl: `${origin}${confirmationUrl}`,
       });
-      return redirect(checkoutUrl);
+      return redirect(checkoutUrl, { headers: confirmationHeaders });
     }
-    return redirect(confirmationUrl);
+    return redirect(confirmationUrl, { headers: confirmationHeaders });
   } catch (error) {
     const message =
       error instanceof Error
@@ -199,7 +223,11 @@ export default function BookClinicRoute({ actionData }: Route.ComponentProps) {
             >
               Open journey file
             </Link>
-          ) : null}
+          ) : (
+            <p className="mt-7 text-muted-foreground text-sm">
+              The journey file link was sent to the email on this appointment.
+            </p>
+          )}
           <Link
             className="mt-4 inline-flex h-11 items-center rounded-full bg-emerald-700 px-6 font-semibold text-white"
             to="/"

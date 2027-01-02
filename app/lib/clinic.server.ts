@@ -10,9 +10,11 @@ import {
 import { type ParsedPatientRow, parsePatientCsv } from "~/lib/clinic-csv";
 import { attachAppointmentToJourney } from "~/lib/clinic-journey.server";
 import { prisma } from "~/lib/db.server";
-import { ORG_ROLE_OWNER } from "~/lib/organisation";
+import { ORG_ROLE_MEMBER, ORG_ROLE_OWNER } from "~/lib/organisation";
 import {
+  ensureOrganisationRolesForOrganisation,
   type OrgPermissionString,
+  revokeMemberClinicPermissions,
   slugifyOrganisationName,
 } from "~/lib/organisation.server";
 
@@ -156,9 +158,14 @@ export async function requireClinicMembership(request: Request) {
 }
 
 export async function requireCompletedClinic(request: Request) {
-  const membership = await requireClinicMembership(request);
+  let membership = await requireClinicMembership(request);
   if (!membership.clinic.onboardingDone) {
     throw redirect("/onboarding/clinic");
+  }
+  await revokeMemberClinicPermissions(membership.organisationId);
+  if (membership.roleName === ORG_ROLE_MEMBER) {
+    membership =
+      (await getClinicMembershipForUser(membership.userId)) ?? membership;
   }
   if (!clinicHasPermission(membership, "read:clinic:any")) {
     throw new Response("Clinic access denied", { status: 403 });
@@ -371,7 +378,11 @@ export async function updateClinicHours(
   );
 }
 
-export async function completeClinicOnboarding(clinicId: string) {
+export async function completeClinicOnboarding(
+  clinicId: string,
+  organisationId: string
+) {
+  await ensureOrganisationRolesForOrganisation(organisationId);
   await prisma.clinic.update({
     where: { id: clinicId },
     data: { onboardingDone: true },
@@ -637,7 +648,7 @@ export async function bookAppointment({
   });
 
   await attachAppointmentToJourney(appointment.id);
-  return appointment;
+  return { appointment, createdPatient: !existingPatient };
 }
 
 export async function listClinicBookingSlots(organisationId: string) {

@@ -8,6 +8,7 @@ import {
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createElement } from "react";
 import { JourneyBillEmail } from "~/components/mails/journey-bill-email";
+import { JourneyLinkEmail } from "~/components/mails/journey-link-email";
 import { formatFee } from "~/lib/clinic";
 import type { ClinicMembershipContext } from "~/lib/clinic.server";
 import { buildJourneyInvoicePdf } from "~/lib/clinic-journey-pdf.server";
@@ -460,6 +461,37 @@ async function recordTextStep(
   await prisma.journeyStep.create({
     data: { ...base, kind, ...fields },
   });
+}
+
+export async function sendJourneyAccessEmail({
+  appointmentId,
+  origin,
+}: {
+  appointmentId: string;
+  origin: string;
+}) {
+  const journey = await prisma.patientJourney.findFirst({
+    where: { appointments: { some: { id: appointmentId } } },
+    select: {
+      organisation: { select: { name: true } },
+      patient: { select: { email: true, name: true } },
+      tokenCipher: true,
+    },
+  });
+  if (!journey?.patient.email) {
+    return { emailed: false };
+  }
+  const fileUrl = `${origin}${journeyPatientPath(journey.tokenCipher)}`;
+  const emailResult = await sendEmail({
+    react: createElement(JourneyLinkEmail, {
+      clinicName: journey.organisation.name,
+      fileUrl,
+      patientName: journey.patient.name,
+    }),
+    subject: `${journey.organisation.name} journey file`,
+    to: journey.patient.email,
+  });
+  return { emailed: emailResult.status === "success" };
 }
 
 export async function finishJourneyCare({

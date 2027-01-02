@@ -230,18 +230,7 @@ async function createOrganisationRolesInTx(
       (permission) =>
         (permission.action === "read" &&
           (permission.entity === "organisation" ||
-            permission.entity === "member" ||
-            permission.entity === "clinic" ||
-            permission.entity === "doctor" ||
-            permission.entity === "patient" ||
-            permission.entity === "appointment" ||
-            permission.entity === "waiver") &&
-          permission.access === "any") ||
-        (permission.entity === "appointment" &&
-          permission.action === "update" &&
-          permission.access === "any") ||
-        (permission.entity === "patient" &&
-          (permission.action === "create" || permission.action === "update") &&
+            permission.entity === "member") &&
           permission.access === "any") ||
         (permission.entity === ORG_NOTE_ENTITY && permission.access === "own")
     )
@@ -338,29 +327,7 @@ export async function ensureOrganisationRolesForOrganisation(
     },
   });
 
-  const memberClinicPermissions = permissions.filter(
-    (permission) =>
-      (permission.action === "read" &&
-        (permission.entity === "clinic" ||
-          permission.entity === "doctor" ||
-          permission.entity === "patient" ||
-          permission.entity === "appointment")) ||
-      (permission.entity === "appointment" && permission.action === "update") ||
-      (permission.entity === "patient" &&
-        (permission.action === "create" || permission.action === "update")) ||
-      (permission.entity === "waiver" && permission.action === "read") ||
-      (permission.entity === "journey" && permission.action === "read")
-  );
-  await prisma.role.update({
-    where: { id: roles.memberRole.id },
-    data: {
-      permissions: {
-        connect: memberClinicPermissions.map((permission) => ({
-          id: permission.id,
-        })),
-      },
-    },
-  });
+  await revokeMemberClinicPermissions(organisationId);
 
   await Promise.all(
     ORG_CLINIC_ROLES.map((roleName) => {
@@ -388,6 +355,33 @@ export async function ensureOrganisationRolesForOrganisation(
   );
 
   return roles;
+}
+
+/** Removes clinic record access from the default organisation member role. */
+export async function revokeMemberClinicPermissions(organisationId: string) {
+  const memberRole = await prisma.role.findUnique({
+    where: { scope_name: { scope: organisationId, name: ORG_ROLE_MEMBER } },
+    select: {
+      id: true,
+      permissions: {
+        where: { entity: { in: [...ORG_CLINIC_ENTITIES] } },
+        select: { id: true },
+      },
+    },
+  });
+  if (!memberRole || memberRole.permissions.length === 0) {
+    return;
+  }
+  await prisma.role.update({
+    where: { id: memberRole.id },
+    data: {
+      permissions: {
+        disconnect: memberRole.permissions.map((permission) => ({
+          id: permission.id,
+        })),
+      },
+    },
+  });
 }
 
 /**

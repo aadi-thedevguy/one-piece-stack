@@ -131,7 +131,7 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   if (intent === "complete") {
-    await completeClinicOnboarding(clinic.id);
+    await completeClinicOnboarding(clinic.id, organisation.id);
     return redirect("/dashboard");
   }
 
