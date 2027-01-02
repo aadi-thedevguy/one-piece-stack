@@ -3,6 +3,8 @@ export const sharedEs = {
   "nav.pricing": "Precios",
   "nav.login": "Iniciar sesión",
   "nav.contact": "Contacto",
+  "nav.book": "Reservar visita",
+  "nav.dashboard": "Panel de clínica",
   "nav.language": "Idioma",
   "common.profile": "Perfil",
   "common.logout": "Cerrar sesión",

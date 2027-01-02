@@ -1,0 +1,10 @@
+{
+  "csv": "fixtures/patients-import-check.csv",
+  "columns": ["name", "email", "phone", "date of birth"],
+  "expectedRows": 10,
+  "importedCorrectly": 10,
+  "accuracyPercent": 100.0,
+  "successThresholdPercent": 90,
+  "passed": true,
+  "incorrectEmails": []
+}

@@ -3,6 +3,8 @@ export const sharedEn = {
   "nav.pricing": "Pricing",
   "nav.login": "Log In",
   "nav.contact": "Contact",
+  "nav.book": "Book a visit",
+  "nav.dashboard": "Clinic dashboard",
   "nav.language": "Language",
   "common.profile": "Profile",
   "common.logout": "Logout",

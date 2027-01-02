@@ -4,6 +4,8 @@ import { Webhook } from "standardwebhooks";
 import { SubscriptionEmail } from "~/components/mails/subscription-email";
 import { PLANS, PRICING_PLANS } from "~/constants/index";
 import { trackEvent } from "~/lib/analytics.server";
+import { markAppointmentPaymentPaid } from "~/lib/clinic.server";
+import { markJourneyBillPaid } from "~/lib/clinic-journey.server";
 import { prisma } from "~/lib/db.server";
 import { sendEmail } from "~/lib/email.server";
 import { ORG_ROLE_OWNER } from "~/lib/organisation";
@@ -210,6 +212,25 @@ export async function action({ request }: ActionFunctionArgs) {
 
   try {
     switch (event.type) {
+      case "payment.succeeded": {
+        const appointmentPaymentId = event.data.metadata?.appointmentPaymentId;
+        if (appointmentPaymentId) {
+          await markAppointmentPaymentPaid({
+            appointmentPaymentId,
+            providerId: event.data.payment_id,
+          });
+          return data({ message: "Success" });
+        }
+        const journeyId = event.data.metadata?.journeyId;
+        if (journeyId) {
+          await markJourneyBillPaid({
+            journeyId,
+            providerId: event.data.payment_id,
+          });
+          return data({ message: "Success" });
+        }
+        return data({ message: "Ignored payment without clinic metadata" });
+      }
       case "subscription.created":
       case "subscription.updated":
       case "subscription.plan_changed":

@@ -1,4 +1,3 @@
-
 generator client {
   provider        = "prisma-client"
   output          = "./generated"
@@ -17,18 +16,20 @@ model User {
   username String  @unique
   name     String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  active      Boolean @default(true)
-  image       UserImage?
-  password    Password?
-  notes       Note[]
-  roles       Role[]
-  sessions    Session[]
-  connections Connection[]
-  passkey     Passkey[]
-  apiTokens   ApiToken[]
-  customerId   String?       @unique
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  active       Boolean         @default(true)
+  image        UserImage?
+  password     Password?
+  notes        Note[]
+  roles        Role[]
+  sessions     Session[]
+  connections  Connection[]
+  passkey      Passkey[]
+  apiTokens    ApiToken[]
+  sentWaivers  WaiverRequest[]
+  journeySteps JourneyStep[]
+  customerId   String?         @unique
   subscription Subscription?
   events       Event[]
 
@@ -186,11 +187,11 @@ model Connection {
   providerName String
   providerId   String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
   displayName String?
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  userId String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId      String
 
   @@unique([providerName, providerId])
 }
@@ -212,7 +213,6 @@ model Passkey {
   @@index(userId)
 }
 
-
 // ...
 // Organisation Models — Tenant-scoped Role (scope = organisationId) reuses Role + Permission.
 // Each user belongs to at most one Organisation; org access expires after trialEndsAt unless owner has an active subscription.
@@ -233,11 +233,18 @@ model Organisation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  roles        Role[]
-  members      OrganisationMember[]
-  invites      OrganisationInvite[]
-  primaryUsers User[]               @relation("UserPrimaryOrganisation")
-  events       Event[]
+  roles          Role[]
+  members        OrganisationMember[]
+  invites        OrganisationInvite[]
+  primaryUsers   User[]               @relation("UserPrimaryOrganisation")
+  events         Event[]
+  clinic         Clinic?
+  doctors        Doctor[]
+  patients       Patient[]
+  appointments   Appointment[]
+  waiverTemplate WaiverTemplate?
+  waiverRequests WaiverRequest[]
+  journeys       PatientJourney[]
 }
 
 model OrganisationMember {
@@ -291,61 +298,60 @@ model OrganisationInvite {
 
 // Plans are used to describe and group our Products.
 model Plan {
-  id           String @id @default(cuid())
-  planID      String     @unique // Managed by your Payment Provider - (Plan ID)
-  name        String     @unique
-  description String?
-  maxSeats    Int        @default(3)
-  active      Boolean?   @default(true)
-  isPopular   Boolean?   @default(false)
-  features    PlanFeatures[]
-  prices      Price[]
+  id            String         @id @default(cuid())
+  planID        String         @unique // Managed by your Payment Provider - (Plan ID)
+  name          String         @unique
+  description   String?
+  maxSeats      Int            @default(3)
+  active        Boolean?       @default(true)
+  isPopular     Boolean?       @default(false)
+  features      PlanFeatures[]
+  prices        Price[]
   subscriptions Subscription[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 }
 
 model PlanFeatures {
-  id           String @id @default(cuid())
-  description  String
+  id          String @id @default(cuid())
+  description String
   planId      String
-  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
+  plan        Plan   @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 // Prices are used to identify our plan prices.
 model Price {
-  id           String @id @default(cuid())
-  priceID   String   @unique // Managed by your Payment Provider - (Price ID)
-  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  planId    String 
-  amount    Int
-  currency  String
-  interval  String
-  active    Boolean  @default(true)
+  id            String         @id @default(cuid())
+  priceID       String         @unique // Managed by your Payment Provider - (Price ID)
+  plan          Plan           @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  planId        String
+  amount        Int
+  currency      String
+  interval      String
+  active        Boolean        @default(true)
   subscriptions Subscription[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 }
 
 // Subscriptions are used to identify our customers subscriptions.
 model Subscription {
-  id                 String   @id @default(cuid())
-  userId             String   @unique
+  id                 String    @id @default(cuid())
+  userId             String    @unique
   planId             String
   priceId            String
   status             String
   interval           String
   currentPeriodStart DateTime
   currentPeriodEnd   DateTime
-  cancelAtPeriodEnd  Boolean  @default(false)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  cancelAtPeriodEnd  Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
   cancelledAt        DateTime?
   cancelledBy        String?
-  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan                Plan    @relation(fields: [planId], references: [id], onDelete: Cascade)
-  price               Price   @relation(fields: [priceId], references: [id], onDelete: Cascade)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  price              Price     @relation(fields: [priceId], references: [id], onDelete: Cascade)
 }
 
 // Platform product analytics events enriched with actor role and organisation.
@@ -375,4 +381,269 @@ model AppSettings {
   eventTrackingEnabled Boolean  @default(true)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+}
+
+// CareFlow clinic domain. Tenant isolation reuses Organisation + OrganisationMember.
+
+model ClinicType {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  clinics     Clinic[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Clinic {
+  id              String         @id @default(cuid())
+  organisationId  String         @unique
+  organisation    Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  typeId          String?
+  type            ClinicType?    @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  email           String?
+  phone           String?
+  address         String?
+  website         String?
+  logoBytes       Bytes?
+  logoContentType String?
+  heroBytes       Bytes?
+  heroContentType String?
+  landingHeadline String?
+  landingSummary  String?
+  themePrimary    String         @default("#0f6b5c")
+  themeAccent     String         @default("#f4efe6")
+  timezone        String         @default("UTC")
+  onboardingDone  Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  businessHours   BusinessHour[]
+}
+
+model Doctor {
+  id              String          @id @default(cuid())
+  name            String
+  email           String?
+  specialty       String
+  consultationFee Int
+  active          Boolean         @default(true)
+  organisationId  String
+  organisation    Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  availability    Availability[]
+  holidays        DoctorHoliday[]
+  appointments    Appointment[]
+  journeySteps    JourneyStep[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([organisationId])
+}
+
+model Patient {
+  id             String           @id @default(cuid())
+  name           String
+  email          String?
+  phone          String?
+  dateOfBirth    DateTime?
+  importedFrom   String?
+  organisationId String
+  organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  appointments   Appointment[]
+  waiverRequests WaiverRequest[]
+  journeys       PatientJourney[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([organisationId])
+  @@index([organisationId, email])
+}
+
+model BusinessHour {
+  id       String  @id @default(cuid())
+  weekday  Int
+  opensAt  String
+  closesAt String
+  isOpen   Boolean @default(true)
+  clinicId String
+  clinic   Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, weekday])
+}
+
+model Availability {
+  id       String  @id @default(cuid())
+  weekday  Int
+  startsAt String
+  endsAt   String
+  isActive Boolean @default(true)
+  doctorId String
+  doctor   Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, weekday, startsAt])
+}
+
+model DoctorHoliday {
+  id       String   @id @default(cuid())
+  startsAt DateTime
+  endsAt   DateTime
+  reason   String?
+  doctorId String
+  doctor   Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, startsAt])
+}
+
+model Appointment {
+  id             String              @id @default(cuid())
+  startsAt       DateTime
+  endsAt         DateTime
+  reason         String?
+  status         String              @default("CONFIRMED")
+  isPriority     Boolean             @default(false)
+  followUpAt     DateTime?
+  oneTimeVisit   Boolean?
+  organisationId String
+  doctorId       String
+  patientId      String
+  organisation   Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  doctor         Doctor              @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  patient        Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  payment        AppointmentPayment?
+  visitNote      VisitNote?
+  waiverRequests WaiverRequest[]
+  journeyId      String?
+  journey        PatientJourney?     @relation(fields: [journeyId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  journeySteps   JourneyStep[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([organisationId, startsAt])
+  @@index([doctorId, startsAt])
+  @@index([patientId])
+  @@index([journeyId])
+  @@index([status, isPriority])
+}
+
+model AppointmentPayment {
+  id            String      @id @default(cuid())
+  amount        Int
+  currency      String      @default("USD")
+  status        String      @default("PENDING")
+  providerId    String?     @unique
+  paidAt        DateTime?
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model VisitNote {
+  id            String      @id @default(cuid())
+  notes         String?
+  outcome       String?
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model WaiverTemplate {
+  id             String       @id @default(cuid())
+  title          String
+  body           String
+  organisationId String       @unique
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model WaiverRequest {
+  id             String       @id @default(cuid())
+  title          String
+  body           String
+  status         String       @default("SENT")
+  tokenHash      String       @unique
+  tokenPrefix    String
+  expiresAt      DateTime
+  patientName    String
+  patientAge     Int?
+  dateOfBirth    DateTime?
+  signaturePng   Bytes?
+  signedAt       DateTime?
+  organisationId String
+  patientId      String
+  appointmentId  String?
+  sentById       String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  appointment    Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  sentBy         User         @relation(fields: [sentById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organisationId, createdAt])
+  @@index([patientId])
+  @@index([appointmentId])
+  @@index([sentById])
+}
+
+model PatientJourney {
+  id             String        @id @default(cuid())
+  status         String        @default("OPEN")
+  tokenHash      String        @unique
+  tokenPrefix    String
+  tokenCipher    String
+  finishedAt     DateTime?
+  invoicePdf     Bytes?
+  emailSentAt    DateTime?
+  prepaidAmount  Int           @default(0)
+  totalAmount    Int           @default(0)
+  balanceDue     Int           @default(0)
+  billStatus     String        @default("UNBILLED")
+  billProviderId String?       @unique
+  billPaidAt     DateTime?
+  organisationId String
+  patientId      String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  patient        Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  appointments   Appointment[]
+  steps          JourneyStep[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organisationId, patientId, status])
+  @@index([patientId])
+}
+
+model JourneyStep {
+  id                    String         @id @default(cuid())
+  kind                  String
+  diagnosis             String?
+  remarks               String?
+  testName              String?
+  reportBytes           Bytes?
+  reportMime            String?
+  reportFilename        String?
+  objectKey             String?
+  medicineName          String?
+  dosage                String?
+  quantity              Int?
+  surgeryRecommendation String?
+  hospitalization       String?
+  chargeAmount          Int            @default(0)
+  recordedAt            DateTime       @default(now())
+  journeyId             String
+  appointmentId         String?
+  doctorId              String?
+  recordedById          String?
+  journey               PatientJourney @relation(fields: [journeyId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  appointment           Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  doctor                Doctor?        @relation(fields: [doctorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  recordedBy            User?          @relation(fields: [recordedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@index([journeyId, recordedAt])
+  @@index([appointmentId])
+  @@index([doctorId])
 }

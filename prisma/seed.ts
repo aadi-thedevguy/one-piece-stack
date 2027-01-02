@@ -1,11 +1,22 @@
 import "dotenv/config";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { faker } from "@faker-js/faker";
 import bcrypt from "bcryptjs";
 import { UniqueEnforcer } from "enforce-unique";
 import { CURRENCIES, INTERVALS, PLANS, PRICING_PLANS } from "~/constants/index";
 import { getDefaultTrialEndDate } from "~/lib/billing.server";
+import { ensureClinicTypes, upsertClinicProfile } from "~/lib/clinic.server";
+import { ensureWaiverTemplate } from "~/lib/clinic-waiver.server";
 import { prisma } from "~/lib/db.server";
-import { ORG_ROLE_MEMBER, ORG_ROLE_OWNER } from "~/lib/organisation";
+import {
+  ORG_ROLE_COMPOUNDER,
+  ORG_ROLE_JUNIOR_DOCTOR,
+  ORG_ROLE_MEMBER,
+  ORG_ROLE_OWNER,
+  ORG_ROLE_RECEPTIONIST,
+  ORG_ROLE_SENIOR_DOCTOR,
+} from "~/lib/organisation";
 import {
   createOrganisationWithOwner,
   ensureOrganisationPermissions,
@@ -174,6 +185,16 @@ async function seed() {
 
   console.time("🧹 Cleaning up the database...");
   // Ordered deletes: children before parents.
+  await prisma.visitNote.deleteMany();
+  await prisma.appointmentPayment.deleteMany();
+  await prisma.appointment.deleteMany();
+  await prisma.doctorHoliday.deleteMany();
+  await prisma.availability.deleteMany();
+  await prisma.businessHour.deleteMany();
+  await prisma.patient.deleteMany();
+  await prisma.doctor.deleteMany();
+  await prisma.clinic.deleteMany();
+  await prisma.clinicType.deleteMany();
   await prisma.organisationInvite.deleteMany();
   await prisma.organisationMember.deleteMany();
   await prisma.organisation.deleteMany();
@@ -210,7 +231,15 @@ async function seed() {
   //      or `ensureOrganisationPermissions()` in `app/lib/organisation.server.ts`.
   // ---------------------------------------------------------------------------
   console.time("🔑 Creating permissions...");
-  const entities = ["user", "note"];
+  const entities = [
+    "user",
+    "note",
+    "clinic",
+    "doctor",
+    "patient",
+    "appointment",
+    "waiver",
+  ];
   const actions = ["create", "read", "update", "delete"];
   const accesses = ["own", "any"] as const;
   for (const entity of entities) {
@@ -397,7 +426,125 @@ async function seed() {
   );
   console.timeEnd("🏢 Creating single-organisation memberships...");
 
+  console.time("🏥 Creating Harbor Health clinic...");
+  await ensureClinicTypes();
+  const harborClinic = await upsertClinicProfile({
+    organisationId: demoOrganisation.id,
+    name: "Harbor Health Clinic",
+    clinicType: "General Clinic",
+    email: "hello@harbor.example.com",
+    phone: "555-0140",
+    address: "128 Harbor Avenue, Portland",
+    website: "https://harbor.example.com",
+  });
+  const harborLogo = await readFile(
+    path.join(process.cwd(), "public/clinic/harbor-health-logo.jpg")
+  );
+  const harborHero = await readFile(
+    path.join(process.cwd(), "public/clinic/harbor-health-hero.jpg")
+  );
+  await prisma.clinic.update({
+    where: { id: harborClinic.id },
+    data: {
+      heroBytes: harborHero,
+      heroContentType: "image/jpeg",
+      landingHeadline: "Care that stays with you",
+      landingSummary:
+        "Harbor Health Clinic sees patients at 128 Harbor Avenue in Portland. Book a visit, review your journey file, and keep clinic updates in one place.",
+      logoBytes: harborLogo,
+      logoContentType: "image/jpeg",
+      onboardingDone: true,
+      themeAccent: "#f4efe6",
+      themePrimary: "#0f6b5c",
+      website: "https://harbor.example.com",
+    },
+  });
+  await prisma.organisation.update({
+    where: { id: demoOrganisation.id },
+    data: { maxSeats: 10 },
+  });
+  await ensureOrganisationRolesForOrganisation(demoOrganisation.id);
+  await seedClinicStaff(demoOrganisation.id);
+  await ensureWaiverTemplate(demoOrganisation.id);
+  console.timeEnd("🏥 Creating Harbor Health clinic...");
+
   console.timeEnd("🌱 Database has been seeded");
+}
+
+const CLINIC_STAFF = [
+  {
+    username: "receptionist",
+    name: "Rita Reception",
+    email: "receptionist@harbor.example.com",
+    roleName: ORG_ROLE_RECEPTIONIST,
+  },
+  {
+    username: "compounder",
+    name: "Casey Compounder",
+    email: "compounder@harbor.example.com",
+    roleName: ORG_ROLE_COMPOUNDER,
+  },
+  {
+    username: "junior_doctor",
+    name: "Jules Junior",
+    email: "junior.doctor@harbor.example.com",
+    roleName: ORG_ROLE_JUNIOR_DOCTOR,
+  },
+  {
+    username: "senior_doctor",
+    name: "Sam Senior",
+    email: "senior.doctor@harbor.example.com",
+    roleName: ORG_ROLE_SENIOR_DOCTOR,
+  },
+] as const;
+
+async function seedClinicStaff(organisationId: string) {
+  const roles = await prisma.role.findMany({
+    where: {
+      organisationId,
+      name: { in: CLINIC_STAFF.map((staff) => staff.roleName) },
+    },
+    select: { id: true, name: true },
+  });
+
+  await Promise.all(
+    CLINIC_STAFF.map(async (staff) => {
+      const role = roles.find((item) => item.name === staff.roleName);
+      if (!role) {
+        throw new Error(`Missing clinic role ${staff.roleName}`);
+      }
+      const user = await prisma.user.upsert({
+        where: { username: staff.username },
+        update: {
+          active: true,
+          organisationId,
+          name: staff.name,
+          email: staff.email,
+        },
+        create: {
+          username: staff.username,
+          name: staff.name,
+          email: staff.email,
+          active: true,
+          organisationId,
+          password: { create: createPassword("password") },
+          roles: {
+            connect: { scope_name: { scope: "platform", name: "user" } },
+          },
+        },
+        select: { id: true },
+      });
+      await prisma.organisationMember.upsert({
+        where: { userId: user.id },
+        update: { organisationId, roleId: role.id },
+        create: {
+          userId: user.id,
+          organisationId,
+          roleId: role.id,
+        },
+      });
+    })
+  );
 }
 
 seed()

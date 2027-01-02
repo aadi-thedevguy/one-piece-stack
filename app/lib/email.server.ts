@@ -1,4 +1,8 @@
-import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
+import {
+  SESClient,
+  SendEmailCommand,
+  SendRawEmailCommand,
+} from "@aws-sdk/client-ses";
 import nodemailer from "nodemailer";
 import type { ReactElement } from "react";
 import { render } from "react-email";
@@ -38,6 +42,12 @@ const sesSuccessSchema = z.object({
   MessageId: z.string(),
 });
 
+export interface EmailAttachment {
+  contentBase64: string;
+  contentType: string;
+  filename: string;
+}
+
 export async function sendEmail({
   react,
   replyTo,
@@ -46,6 +56,7 @@ export async function sendEmail({
   to: string;
   subject: string;
   replyTo?: string;
+  attachments?: EmailAttachment[];
 } & (
   | { html: string; text: string; react?: never }
   | { react: ReactElement; html?: never; text?: never }
@@ -98,10 +109,20 @@ export async function processEmail(email: Record<string, any>) {
 }
 
 async function processEmailWithResend(email: Record<string, any>) {
-  const { replyTo, ...rest } = email;
+  const { replyTo, attachments, ...rest } = email;
   const payload = {
     ...rest,
     ...(replyTo ? { reply_to: replyTo } : {}),
+    ...(Array.isArray(attachments)
+      ? {
+          attachments: attachments.map(
+            (attachment: { contentBase64: string; filename: string }) => ({
+              content: attachment.contentBase64,
+              filename: attachment.filename,
+            })
+          ),
+        }
+      : {}),
   };
 
   const response = await fetch("https://api.resend.com/emails", {
@@ -143,7 +164,59 @@ async function processEmailWithResend(email: Record<string, any>) {
   } as const;
 }
 
+function buildSesRawMessage(email: Record<string, any>) {
+  const boundary = `careflow-${Date.now()}`;
+  const attachments = Array.isArray(email.attachments) ? email.attachments : [];
+  const parts = [
+    `From: ${email.from}`,
+    `To: ${email.to}`,
+    `Subject: ${email.subject}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "",
+    email.html ?? "",
+  ];
+  for (const attachment of attachments) {
+    parts.push(
+      `--${boundary}`,
+      `Content-Type: ${attachment.contentType}; name="${attachment.filename}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${attachment.filename}"`,
+      "",
+      attachment.contentBase64
+    );
+  }
+  parts.push(`--${boundary}--`, "");
+  return parts.join("\r\n");
+}
+
 async function processEmailWithSes(email: Record<string, any>) {
+  if (Array.isArray(email.attachments) && email.attachments.length > 0) {
+    try {
+      const response = await getSesClient().send(
+        new SendRawEmailCommand({
+          RawMessage: { Data: Buffer.from(buildSesRawMessage(email)) },
+        })
+      );
+      const parsedData = sesSuccessSchema.safeParse(response);
+      if (parsedData.success) {
+        return { status: "success", data: parsedData.data } as const;
+      }
+    } catch (error) {
+      return {
+        status: "error",
+        error: {
+          name: error instanceof Error ? error.name : "UnknownError",
+          message: error instanceof Error ? error.message : "Unknown Error",
+          statusCode: 500,
+          cause: error,
+        } satisfies SesError,
+      } as const;
+    }
+  }
   const { to, from, subject, html, text, replyTo } = email;
 
   const command = new SendEmailCommand({
@@ -220,7 +293,7 @@ function getSesClient() {
 
 /** Local SMTP via Mailtrap Local (see docker-compose `mailtrap-local`). */
 async function processEmailWithMailtrap(email: Record<string, any>) {
-  const { to, from, subject, html, text, replyTo } = email;
+  const { to, from, subject, html, text, replyTo, attachments } = email;
   const host = process.env.SMTP_HOST ?? "127.0.0.1";
   const port = Number(process.env.SMTP_PORT ?? "3535");
 
@@ -241,6 +314,21 @@ async function processEmailWithMailtrap(email: Record<string, any>) {
       html,
       text,
       ...(replyTo ? { replyTo } : {}),
+      ...(Array.isArray(attachments)
+        ? {
+            attachments: attachments.map(
+              (attachment: {
+                contentBase64: string;
+                contentType: string;
+                filename: string;
+              }) => ({
+                content: Buffer.from(attachment.contentBase64, "base64"),
+                contentType: attachment.contentType,
+                filename: attachment.filename,
+              })
+            ),
+          }
+        : {}),
     });
 
     return {

@@ -566,7 +566,8 @@ export async function deleteRoleAction({
     return redirectWithToast(`/organisation/${slug}/dashboard`, {
       type: "error",
       title: "Protected role",
-      description: "Built-in Owner and Member roles cannot be deleted.",
+      description:
+        "Built-in Owner, Member, and clinic staff roles cannot be deleted.",
     });
   }
 

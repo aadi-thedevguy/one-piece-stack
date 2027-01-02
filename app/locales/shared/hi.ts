@@ -3,6 +3,8 @@ export const sharedHi = {
   "nav.pricing": "मूल्य",
   "nav.login": "लॉग इन",
   "nav.contact": "संपर्क",
+  "nav.book": "अपॉइंटमेंट बुक करें",
+  "nav.dashboard": "क्लिनिक डैशबोर्ड",
   "nav.language": "भाषा",
   "common.profile": "प्रोफ़ाइल",
   "common.logout": "लॉग आउट",
